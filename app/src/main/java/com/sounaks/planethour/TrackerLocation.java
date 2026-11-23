@@ -1,0 +1,43 @@
+package com.sounaks.planethour;
+
+/** A saved location for solar calculations. Times are always interpreted in the phone's zone. */
+final class TrackerLocation {
+    final String name;
+    final double latitude;
+    final double longitude;
+
+    TrackerLocation(String name, double latitude, double longitude) {
+        if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("Enter a location name");
+        if (!Double.isFinite(latitude) || latitude < -90 || latitude > 90) {
+            throw new IllegalArgumentException("Latitude must be between -90 and 90");
+        }
+        if (!Double.isFinite(longitude) || longitude < -180 || longitude > 180) {
+            throw new IllegalArgumentException("Longitude must be between -180 and 180");
+        }
+        this.name = name.trim();
+        this.latitude = latitude;
+        this.longitude = longitude;
+    }
+
+    static TrackerLocation newDelhi() {
+        return new TrackerLocation("New Delhi, India", 28.6, 77.2);
+    }
+
+    static String toDdm(double value) {
+        int degrees = (int) Math.floor(Math.abs(value));
+        int minutes = (int) Math.round((Math.abs(value) - degrees) * 60.0);
+        if (minutes == 60) {
+            degrees++;
+            minutes = 0;
+        }
+        return String.format(java.util.Locale.ROOT, "%03d%02d", degrees, minutes);
+    }
+
+    static double fromDdm(String value, boolean positiveHemisphere) {
+        if (value == null || value.length() < 3) throw new IllegalArgumentException("Invalid coordinate");
+        int degrees = Integer.parseInt(value.substring(0, value.length() - 2));
+        int minutes = Integer.parseInt(value.substring(value.length() - 2));
+        double result = degrees + minutes / 60.0;
+        return positiveHemisphere ? result : -result;
+    }
+}

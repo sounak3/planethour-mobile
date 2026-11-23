@@ -1,0 +1,34 @@
+package com.sounaks.planethour;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+import java.util.TimeZone;
+
+/** Applies an explicit plus or minus widget tap to the shared local event log. */
+public final class WidgetTapReceiver extends BroadcastReceiver {
+    static final String ACTION_TAP = "com.sounaks.planethour.action.WIDGET_TAP";
+    static final String EXTRA_CATEGORY = "counter_category";
+    static final String EXTRA_DELTA = "counter_delta";
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        String category = intent == null ? null : intent.getStringExtra(EXTRA_CATEGORY);
+        int delta = intent == null ? 0 : intent.getIntExtra(EXTRA_DELTA, 0);
+        if (!ACTION_TAP.equals(intent == null ? null : intent.getAction())
+                || !TrackerDatabase.isCategory(category) || (delta != 1 && delta != -1)) return;
+
+        long now = System.currentTimeMillis();
+        TrackerLocation location = LocationStore.load(context);
+        HourSegment hora = HoraEngine.currentHora(location, now, TimeZone.getDefault());
+        if (hora == null) return;
+        TrackerDatabase db = new TrackerDatabase(context);
+        try {
+            db.append(category, delta, TrackerDatabase.SOURCE_WIDGET, hora, now / 1000L);
+        } finally {
+            db.close();
+        }
+        TrackerWidgetProvider.updateAll(context);
+    }
+}
