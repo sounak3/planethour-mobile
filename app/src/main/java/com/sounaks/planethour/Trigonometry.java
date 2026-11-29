@@ -48,8 +48,9 @@ public class Trigonometry
     {
         if(arg < sq2m1)
             return mxatan(arg);
-        if(arg > sq2p1)
+        if(arg > sq2p1) {
             return PIO2 - mxatan(1D/arg);
+        }
             return PIO2/2D + mxatan((arg-1D)/(arg+1D));
     }
 
@@ -66,8 +67,9 @@ public class Trigonometry
     {
         if(arg1+arg2 == arg1)
         {
-            if(arg1 >= 0D)
-            return PIO2;
+            if(arg1 >= 0D) {
+                return PIO2;
+            }
                 return -PIO2;
         }
         arg1 = atan(arg1/arg2);

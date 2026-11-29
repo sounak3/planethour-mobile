@@ -178,6 +178,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
     protected void onResume() {
         super.onResume();
         resumed = true;
@@ -1303,7 +1304,8 @@ public final class MainActivity extends Activity {
 
     private void stage(String category, int delta, long eventSeconds) {
         stagedEvents.add(new StagedEvent(category, delta, eventSeconds));
-        stagedTotals.put(category, stagedTotals.getOrDefault(category, 0) + delta);
+        Integer existing = stagedTotals.get(category);
+        stagedTotals.put(category, (existing == null ? 0 : existing) + delta);
         updateStagedButton(category);
     }
 
@@ -1314,7 +1316,8 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < TrackerDatabase.CATEGORIES.length; i++) {
             if (TrackerDatabase.CATEGORIES[i].equals(category)) index = i;
         }
-        int value = stagedTotals.getOrDefault(category, 0);
+        Integer staged = stagedTotals.get(category);
+        int value = staged == null ? 0 : staged;
         String suffix = value == 0 ? "" : String.format(Locale.ROOT, "  (%+d staged)", value);
         button.setText(TrackerDatabase.LABELS[index] + suffix);
     }

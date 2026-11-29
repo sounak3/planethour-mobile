@@ -2,7 +2,7 @@ package com.sounaks.planethour;
 
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 
@@ -78,7 +78,12 @@ final class PlanetHourCalculator {
             result.add(new HourSegment(SPECIAL[type], start, start + specialLength, false, true));
         }
 
-        result.sort(Comparator.comparingLong(segment -> segment.startMillis));
+        Collections.sort(result, new java.util.Comparator<HourSegment>() {
+            @Override
+            public int compare(HourSegment left, HourSegment right) {
+                return Long.compare(left.startMillis, right.startMillis);
+            }
+        });
         return result;
     }
 }

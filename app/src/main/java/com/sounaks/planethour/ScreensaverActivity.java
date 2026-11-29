@@ -564,7 +564,12 @@ public final class ScreensaverActivity extends Activity {
                             nextSpecials.add(period);
                         }
                     }
-                    nextSpecials.sort(java.util.Comparator.comparingLong(period -> period.startMillis));
+                    java.util.Collections.sort(nextSpecials, new java.util.Comparator<HourSegment>() {
+                        @Override
+                        public int compare(HourSegment left, HourSegment right) {
+                            return Long.compare(left.startMillis, right.startMillis);
+                        }
+                    });
                 }
             } catch (RuntimeException ignored) {
                 planetaryDate = Calendar.getInstance(zone);

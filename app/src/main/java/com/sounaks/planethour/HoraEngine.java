@@ -2,7 +2,7 @@ package com.sounaks.planethour;
 
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.TimeZone;
@@ -73,7 +73,12 @@ final class HoraEngine {
                 7 - YAMAGANDAM_SLOT[weekdayIndex(weekday)], false);
         addSpecial(periods, "Ketu Kaal", sunset, tomorrowSunrise, 7 - nightRahuSlot, false);
 
-        periods.sort(Comparator.comparingLong(segment -> segment.startMillis));
+        Collections.sort(periods, new java.util.Comparator<HourSegment>() {
+            @Override
+            public int compare(HourSegment left, HourSegment right) {
+                return Long.compare(left.startMillis, right.startMillis);
+            }
+        });
         return periods;
     }
 
