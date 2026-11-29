@@ -1,0 +1,16 @@
+# Local/IDE state
+.idea/
+*.iml
+.gradle/
+local.properties
+
+# Build outputs
+build/
+*/build/
+
+# Release credentials and signing material
+*.jks
+*.keystore
+*.p12
+*.pem
+*.der
