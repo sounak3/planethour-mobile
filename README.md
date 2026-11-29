@@ -21,3 +21,5 @@ Open this project in Android Studio with JDK 17 or newer and Android SDK Platfor
 The installable debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. This APK was assembled and signed with the Android SDK tools because the Gradle wrapper could not download its distribution in this environment. Rebuild with Android Studio or the wrapper when network access is available.
 
 Application id: `com.sounaks.planethour`. The desktop Maven project remains at the repository root and keeps its existing build and release setup.
+
+Release signing is intentionally supplied outside Git. Jenkins can provide `ANDROID_UPLOAD_KEYSTORE`, `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, and `ANDROID_UPLOAD_KEY_PASSWORD` as protected credentials; without them, `bundleRelease` remains an unsigned verification build.
