@@ -16,7 +16,7 @@ City names are resolved through the bundled city list without a network lookup. 
 
 ## Build
 
-Open this `android/` directory in Android Studio with JDK 17 or newer and Android SDK Platform 36 installed. The Gradle configuration uses Android Gradle Plugin 9.6.0 and Gradle 9.8.2. The normal build command is `./gradlew assembleDebug`.
+Open this project in Android Studio with JDK 17 or newer and Android SDK Platform 36 installed. The Gradle configuration uses Android Gradle Plugin 9.5.3 and Gradle 9.8.2. The normal build command is `./gradlew assembleDebug`.
 
 The installable debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. This APK was assembled and signed with the Android SDK tools because the Gradle wrapper could not download its distribution in this environment. Rebuild with Android Studio or the wrapper when network access is available.
 
