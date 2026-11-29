@@ -50,6 +50,7 @@ pipeline {
             }
             steps {
                 sh './gradlew --no-daemon --stacktrace bundleRelease'
+                sh 'test -s app/build/outputs/bundle/release/app-release.aab'
             }
         }
     }

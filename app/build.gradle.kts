@@ -2,6 +2,11 @@ plugins {
     id("com.android.application")
 }
 
+val planetHourVersionCode = project.findProperty("planethour.versionCode")
+    ?.toString()?.toIntOrNull() ?: 1
+val planetHourVersionName = project.findProperty("planethour.versionName")
+    ?.toString() ?: "1.0.0"
+
 android {
     namespace = "com.sounaks.planethour"
     compileSdk = 36
@@ -10,8 +15,8 @@ android {
         applicationId = "com.sounaks.planethour"
         minSdk = 23
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = planetHourVersionCode
+        versionName = planetHourVersionName
     }
 
     compileOptions {
