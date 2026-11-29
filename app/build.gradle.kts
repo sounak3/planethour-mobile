@@ -22,5 +22,4 @@ android {
 
 dependencies {
     implementation(files("libs/ephemera.jar"))
-    implementation(files("libs/kotlin-stdlib.jar"))
 }
