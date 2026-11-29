@@ -18,6 +18,9 @@ pipeline {
 
     environment {
         GRADLE_USER_HOME = "${WORKSPACE}@gradle"
+        ANDROID_HOME = "/tmp/planethour-android-tools/sdk"
+        ANDROID_SDK_ROOT = "/tmp/planethour-android-tools/sdk"
+        PATH = "/tmp/planethour-android-tools/sdk/platform-tools:/tmp/planethour-android-tools/sdk/cmdline-tools/latest/bin:${env.PATH}"
     }
 
     stages {
@@ -29,6 +32,7 @@ pipeline {
 
         stage('Validate toolchain') {
             steps {
+                sh 'test -d "$ANDROID_HOME/platforms"'
                 sh './gradlew --version'
                 sh 'test -f app/build.gradle.kts'
             }
