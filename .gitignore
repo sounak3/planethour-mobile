@@ -14,3 +14,4 @@ build/
 *.p12
 *.pem
 *.der
+.release-secrets/

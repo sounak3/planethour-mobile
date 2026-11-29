@@ -49,8 +49,15 @@ pipeline {
                 expression { params.RELEASE_CANDIDATE }
             }
             steps {
-                sh './gradlew --no-daemon --stacktrace bundleRelease'
-                sh 'test -s app/build/outputs/bundle/release/app-release.aab'
+                withCredentials([
+                    file(credentialsId: 'planethour-upload-keystore', variable: 'ANDROID_UPLOAD_KEYSTORE'),
+                    string(credentialsId: 'planethour-upload-store-password', variable: 'ANDROID_UPLOAD_STORE_PASSWORD'),
+                    string(credentialsId: 'planethour-upload-key-alias', variable: 'ANDROID_UPLOAD_KEY_ALIAS'),
+                    string(credentialsId: 'planethour-upload-key-password', variable: 'ANDROID_UPLOAD_KEY_PASSWORD')
+                ]) {
+                    sh './gradlew --no-daemon --stacktrace bundleRelease'
+                    sh 'test -s app/build/outputs/bundle/release/app-release.aab'
+                }
             }
         }
     }

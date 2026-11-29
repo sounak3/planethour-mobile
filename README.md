@@ -22,4 +22,4 @@ The installable debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Thi
 
 Application id: `com.sounaks.planethour`. The desktop Maven project remains at the repository root and keeps its existing build and release setup.
 
-Release signing is intentionally supplied outside Git. Jenkins can provide `ANDROID_UPLOAD_KEYSTORE`, `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, and `ANDROID_UPLOAD_KEY_PASSWORD` as protected credentials; without them, `bundleRelease` remains an unsigned verification build.
+Release signing is intentionally supplied outside Git. The Jenkins release stage expects these protected credentials: `planethour-upload-keystore` (Secret file), `planethour-upload-store-password` (Secret text), `planethour-upload-key-alias` (Secret text), and `planethour-upload-key-password` (Secret text). They are injected only for `bundleRelease`; debug CI does not require them. Keep the keystore and passwords backed up securely and never commit them.
