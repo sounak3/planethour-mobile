@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
 
+import java.util.TimeZone;
+
 /** Home-screen counter widget backed by the same SQLite event log as the app. */
 public final class TrackerWidgetProvider extends AppWidgetProvider {
     private static final int[] COUNT_IDS = {
@@ -31,6 +33,7 @@ public final class TrackerWidgetProvider extends AppWidgetProvider {
     static void updateAll(Context context) {
         updateCompact(context);
         updateTall(context);
+        PlanetWidgetProvider.updateAll(context);
     }
 
     static void updateCompact(Context context) {
@@ -49,7 +52,10 @@ public final class TrackerWidgetProvider extends AppWidgetProvider {
         TrackerDatabase db = new TrackerDatabase(context);
         int[] totals;
         try {
-            totals = db.totals();
+            HourSegment current = HoraEngine.currentHora(LocationStore.load(context),
+                    System.currentTimeMillis(), TimeZone.getDefault());
+            totals = db.totalsForPlanetToday(current == null ? null : current.name,
+                    System.currentTimeMillis());
         } finally {
             db.close();
         }

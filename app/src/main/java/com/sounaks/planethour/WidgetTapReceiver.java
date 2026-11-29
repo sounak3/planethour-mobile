@@ -26,6 +26,12 @@ public final class WidgetTapReceiver extends BroadcastReceiver {
         TrackerDatabase db = new TrackerDatabase(context);
         try {
             db.append(category, delta, TrackerDatabase.SOURCE_WIDGET, hora, now / 1000L);
+            for (HourSegment period : HoraEngine.aroundNow(location, now, TimeZone.getDefault())) {
+                if (period.special && (period.name.startsWith("Rahu") || period.name.startsWith("Ketu"))
+                        && now >= period.startMillis && now < period.endMillis) {
+                    db.append(category, delta, TrackerDatabase.SOURCE_WIDGET, period, now / 1000L);
+                }
+            }
         } finally {
             db.close();
         }

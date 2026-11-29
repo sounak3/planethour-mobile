@@ -11,7 +11,10 @@ import java.util.TimeZone;
 final class HoraEngine {
     private static final String[] PLANETS = {"Saturn", "Jupiter", "Mars", "Sun", "Venus", "Mercury", "Moon"};
     private static final int[] RAHU_SLOT = {7, 1, 6, 4, 5, 3, 2};
-    private static final int[] GULIKA_SLOT = {6, 1, 5, 4, 3, 2, 0};
+    /** Daytime Gulika eighths, zero-based: Sunday 7th through Saturday 1st. */
+    private static final int[] GULIKA_SLOT = {6, 5, 4, 3, 2, 1, 0};
+    /** Nighttime Gulika eighths, zero-based, using the fifth-weekday-lord sequence. */
+    private static final int[] NIGHT_GULIKA_SLOT = {2, 1, 0, 6, 5, 4, 3};
     private static final int[] YAMAGANDAM_SLOT = {4, 3, 2, 1, 0, 6, 5};
     private static final String[] SPECIAL_NAMES = {"Rahu Kaal", "Gulika Kaal", "Yamaganda", "Ketu Kaal"};
 
@@ -65,7 +68,7 @@ final class HoraEngine {
         int nightRahuSlot = 7 - RAHU_SLOT[weekdayIndex(weekday)];
         addSpecial(periods, "Rahu Kaal", sunset, tomorrowSunrise, nightRahuSlot, false);
         addSpecial(periods, "Gulika Kaal", sunset, tomorrowSunrise,
-                7 - GULIKA_SLOT[weekdayIndex(weekday)], false);
+                NIGHT_GULIKA_SLOT[weekdayIndex(weekday)], false);
         addSpecial(periods, "Yamaganda", sunset, tomorrowSunrise,
                 7 - YAMAGANDAM_SLOT[weekdayIndex(weekday)], false);
         addSpecial(periods, "Ketu Kaal", sunset, tomorrowSunrise, 7 - nightRahuSlot, false);

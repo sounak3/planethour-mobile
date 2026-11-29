@@ -12,6 +12,11 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.drawable.GradientDrawable;
+import android.location.Address;
+import android.location.Geocoder;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -28,14 +33,19 @@ import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
+import android.widget.Space;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.view.inputmethod.EditorInfo;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -46,21 +56,32 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Today view, location entry, hora prompt, and local counter history. */
 public final class MainActivity extends Activity {
-    private static final int BACKGROUND = Color.rgb(28, 24, 21);
-    private static final int SURFACE = Color.rgb(42, 36, 31);
-    private static final int TEXT = Color.rgb(245, 238, 226);
-    private static final int MUTED = Color.rgb(184, 170, 152);
-    private static final int ACCENT = Color.rgb(218, 166, 103);
-    private static final int STATIC_CHILD_COUNT = 5;
+    private static final String[] PLANETS = {"Saturn", "Jupiter", "Mars", "Sun", "Venus", "Mercury", "Moon"};
+    private int BACKGROUND;
+    private int SURFACE;
+    private int TEXT;
+    private int MUTED;
+    private int ACCENT;
+    private int BORDER;
+    private int SELECTED_ROW;
     private static final int REQUEST_NOTIFICATIONS = 912;
     private static final int REQUEST_EXACT_ALARM = 913;
+    private static final int REQUEST_BATTERY_OPTIMIZATION = 914;
     private static final long DOUBLE_TAP_MS = 350L;
+    private static final ExecutorService GEOCODER_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "PlanetHour-Geocoder");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static volatile boolean resumed;
 
     private final List<PlaceChoice> places = new ArrayList<>();
+    private final Map<String, Bitmap> planetIcons = new HashMap<>();
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Handler tapHandler = new Handler(Looper.getMainLooper());
     private final Map<String, Integer> stagedTotals = new HashMap<>();
@@ -75,15 +96,24 @@ public final class MainActivity extends Activity {
     private ScrollView scrollContainer;
     private LinearLayout content;
     private LinearLayout counterRow;
+    private TextView countersTitle;
     private Button placeButton;
     private Button dateButton;
-    private Button alertsButton;
+    private View previousDateButton;
+    private View nextDateButton;
+    private TextView dayPlanetLabel;
+    private TextView nextSunriseTimeLabel;
+    private TextView sunriseLabel;
+    private TextView sunsetLabel;
     private Button menuButton;
     private AlertDialog horaDialog;
     private View activeHoraRow;
+    private int scheduleRenderVersion;
     private boolean initialSchedulePositioned;
     private boolean foregroundReceiverRegistered;
     private boolean showingCurrentPlanetaryDay = true;
+    private boolean launchScreensaverAfterAccessSetup;
+    private String planetDisplayMode;
 
     private final Runnable clockRefresh = new Runnable() {
         @Override public void run() {
@@ -105,16 +135,35 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        BACKGROUND = ThemeStore.background(this);
+        SURFACE = ThemeStore.surface(this);
+        TEXT = ThemeStore.text(this);
+        MUTED = ThemeStore.muted(this);
+        ACCENT = ThemeStore.accent(this);
+        BORDER = ThemeStore.border(this);
+        SELECTED_ROW = ThemeStore.selectedRow(this);
+        boolean launchDefaultScreensaver = state == null
+                && !HoraAlertReceiver.ACTION_OPEN_PROMPT.equals(getIntent().getAction())
+                && StartupScreenPreference.isScreensaver(this);
+        launchScreensaverAfterAccessSetup = launchDefaultScreensaver;
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
         location = LocationStore.load(this);
         selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), TimeZone.getDefault());
         loadPlaces();
+        installLauncherShortcutIfNeeded();
+        planetDisplayMode = ThemeStore.displayMode(this);
         buildScreen();
         observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
         renderHours();
         HoraNotification.createChannel(this);
         handleActivityIntent(getIntent());
+        if (!HoraAlertReceiver.ACTION_OPEN_PROMPT.equals(getIntent().getAction())
+                && !getSharedPreferences("permissions", MODE_PRIVATE).getBoolean("first_run_rationale_seen", false)) {
+            showAlertAccessRationale(true);
+        } else if (launchDefaultScreensaver) {
+            startActivity(new Intent(this, ScreensaverActivity.class));
+        }
     }
 
     @Override
@@ -132,6 +181,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        if (showingCurrentPlanetaryDay) initialSchedulePositioned = false;
         IntentFilter filter = new IntentFilter(HoraAlertReceiver.ACTION_FOREGROUND_PROMPT);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(foregroundPromptReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -140,6 +190,9 @@ public final class MainActivity extends Activity {
         }
         foregroundReceiverRegistered = true;
         HoraAlarmScheduler.scheduleNext(this);
+        if (getSharedPreferences("permissions", MODE_PRIVATE).getBoolean("monitoring_enabled", false)) {
+            PlanetHourMonitorService.start(this);
+        }
         clockHandler.removeCallbacks(clockRefresh);
         clockHandler.post(clockRefresh);
     }
@@ -159,8 +212,10 @@ public final class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_EXACT_ALARM) {
-            updateAlertsButton();
             HoraAlarmScheduler.scheduleNext(this);
+            requestBatteryOptimizationAccess();
+        } else if (requestCode == REQUEST_BATTERY_OPTIMIZATION) {
+            finishAlertAccessSetup();
         }
     }
 
@@ -171,14 +226,28 @@ public final class MainActivity extends Activity {
     }
 
     private void buildScreen() {
-        scrollContainer = new ScrollView(this);
-        scrollContainer.setFillViewport(true);
-        scrollContainer.setBackgroundColor(BACKGROUND);
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(20), dp(20), dp(28));
-        scrollContainer.addView(content);
-        setContentView(scrollContainer);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BACKGROUND);
+        if (Build.VERSION.SDK_INT >= 21) {
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets safeInsets = insets.getInsets(
+                            android.view.WindowInsets.Type.systemBars()
+                                    | android.view.WindowInsets.Type.displayCutout());
+                    view.setPadding(safeInsets.left, safeInsets.top, safeInsets.right, safeInsets.bottom);
+                } else {
+                    view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                            insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                }
+                return insets;
+            });
+        }
+        LinearLayout fixedContent = new LinearLayout(this);
+        fixedContent.setOrientation(LinearLayout.VERTICAL);
+        fixedContent.setBackgroundColor(SURFACE);
+        fixedContent.setPadding(dp(20), dp(20), dp(20), 0);
+        root.addView(fixedContent, params(-1, -2));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -190,61 +259,307 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams titleParams = params(-2, -2);
         titleParams.leftMargin = dp(8);
         header.addView(title, titleParams);
+        Space headerSpacer = new Space(this);
+        header.addView(headerSpacer, new LinearLayout.LayoutParams(0, 1, 1));
+        ImageButton screensaverIcon = new ImageButton(this);
+        screensaverIcon.setImageResource(R.mipmap.ic_launcher);
+        screensaverIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        GradientDrawable iconBackground = new GradientDrawable();
+        iconBackground.setColor(SURFACE);
+        iconBackground.setCornerRadius(dp(5));
+        iconBackground.setStroke(dp(1), BORDER);
+        screensaverIcon.setBackground(iconBackground);
+        screensaverIcon.setContentDescription("Open screensaver mode");
+        screensaverIcon.setOnClickListener(v -> startActivity(new Intent(this, ScreensaverActivity.class)));
+        header.addView(screensaverIcon, params(dp(48), dp(48)));
         LinearLayout.LayoutParams headerParams = params(-1, -2);
         headerParams.bottomMargin = dp(14);
-        content.addView(header, headerParams);
+        fixedContent.addView(header, headerParams);
         menuButton.setOnClickListener(this::showMainMenu);
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
         placeButton = button(location.name);
+        placeButton.setSingleLine(false);
+        placeButton.setMaxLines(2);
         dateButton = button("Today");
-        controls.addView(placeButton, new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(0, dp(48), 1);
-        dateParams.leftMargin = dp(10);
-        controls.addView(dateButton, dateParams);
-        content.addView(controls);
+        dateButton.setSingleLine(false);
+        dateButton.setMaxLines(2);
+        final int selectorHeight = dp(58);
+        controls.addView(placeButton, new LinearLayout.LayoutParams(0, selectorHeight, 1f));
+        LinearLayout dateControls = new LinearLayout(this);
+        dateControls.setOrientation(LinearLayout.HORIZONTAL);
+        dateControls.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(0, selectorHeight, 1.35f);
+        dateParams.leftMargin = dp(8);
+        previousDateButton = dateArrow("‹");
+        dateControls.addView(previousDateButton, params(dp(34), selectorHeight));
+        dateControls.addView(dateButton, new LinearLayout.LayoutParams(0, selectorHeight, 1f));
+        nextDateButton = dateArrow("›");
+        dateControls.addView(nextDateButton, params(dp(34), selectorHeight));
+        controls.addView(dateControls, dateParams);
+        fixedContent.addView(controls);
         placeButton.setOnClickListener(v -> showLocationOptions());
         dateButton.setOnClickListener(v -> showDatePicker());
+        previousDateButton.setOnClickListener(v -> rollDate(-1));
+        nextDateButton.setOnClickListener(v -> rollDate(1));
 
-        TextView countersTitle = text("YOUR HOUR NOTES", 12, MUTED, true);
+        LinearLayout sunTimesRow = new LinearLayout(this);
+        sunTimesRow.setOrientation(LinearLayout.HORIZONTAL);
+        sunTimesRow.setBackgroundColor(SURFACE);
+        sunTimesRow.setGravity(Gravity.CENTER_VERTICAL);
+        sunriseLabel = text("Sunrise  —", 14, MUTED, false);
+        sunriseLabel.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        sunriseLabel.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        sunsetLabel = text("Sunset  —", 14, MUTED, false);
+        sunsetLabel.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        sunsetLabel.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        sunTimesRow.addView(sunriseLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        sunTimesRow.addView(sunsetLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams sunTimesParams = params(-1, -2);
+        sunTimesParams.topMargin = dp(12);
+        fixedContent.addView(sunTimesRow, sunTimesParams);
+
+        countersTitle = text("YOUR PLANET HOUR SCORE", 12, MUTED, true);
         countersTitle.setLetterSpacing(.12f);
         LinearLayout.LayoutParams countersTitleParams = params(-1, -2);
-        countersTitleParams.topMargin = dp(18);
+        countersTitleParams.topMargin = dp(12);
         countersTitleParams.bottomMargin = dp(7);
-        content.addView(countersTitle, countersTitleParams);
+        fixedContent.addView(countersTitle, countersTitleParams);
         counterRow = new LinearLayout(this);
         counterRow.setOrientation(LinearLayout.HORIZONTAL);
-        content.addView(counterRow, params(-1, dp(60)));
+        fixedContent.addView(counterRow, params(-1, dp(52)));
 
-        alertsButton = button("Enable hora alerts");
-        LinearLayout.LayoutParams alertsParams = params(-1, dp(44));
-        alertsParams.topMargin = dp(10);
-        content.addView(alertsButton, alertsParams);
-        alertsButton.setOnClickListener(v -> enableAlerts());
-        updateAlertsButton();
+        LinearLayout daySummaryRow = new LinearLayout(this);
+        daySummaryRow.setOrientation(LinearLayout.HORIZONTAL);
+        daySummaryRow.setBackgroundColor(SURFACE);
+        daySummaryRow.setGravity(Gravity.CENTER_VERTICAL);
+        dayPlanetLabel = text("DAY PLANET - —", 12, MUTED, true);
+        dayPlanetLabel.setLetterSpacing(.12f);
+        dayPlanetLabel.setSingleLine(true);
+        dayPlanetLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        daySummaryRow.addView(dayPlanetLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout sunriseSummary = new LinearLayout(this);
+        sunriseSummary.setOrientation(LinearLayout.HORIZONTAL);
+        sunriseSummary.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        TextView sunrisePrefix = text("NEXT SUNRISE:", 12, MUTED, false);
+        sunriseSummary.addView(sunrisePrefix, params(-2, -2));
+        nextSunriseTimeLabel = text("—", 12, MUTED, false);
+        nextSunriseTimeLabel.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        LinearLayout.LayoutParams nextSunriseParams = params(-2, -2);
+        nextSunriseParams.leftMargin = dp(3);
+        sunriseSummary.addView(nextSunriseTimeLabel, nextSunriseParams);
+        daySummaryRow.addView(sunriseSummary, params(-2, -2));
+        LinearLayout.LayoutParams dayPlanetParams = params(-1, -2);
+        dayPlanetParams.topMargin = dp(10);
+        dayPlanetParams.bottomMargin = dp(6);
+        fixedContent.addView(daySummaryRow, dayPlanetParams);
+        View summaryDivider = new View(this);
+        summaryDivider.setBackgroundColor(BORDER);
+        LinearLayout.LayoutParams dividerParams = params(-1, dp(1));
+        dividerParams.bottomMargin = dp(5);
+        fixedContent.addView(summaryDivider, dividerParams);
+
+        scrollContainer = new ScrollView(this);
+        scrollContainer.setFillViewport(false);
+        scrollContainer.setBackgroundColor(BACKGROUND);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(12), dp(20), dp(28));
+        scrollContainer.addView(content);
+        root.addView(scrollContainer, new LinearLayout.LayoutParams(-1, 0, 1f));
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= 21) root.requestApplyInsets();
     }
 
     private void showMainMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add("Screensaver mode");
+        menu.getMenu().add(0, 10, 0, "Screensaver mode");
+        android.view.MenuItem openHereItem = menu.getMenu().add(1, 0, 1, "Start in this screen");
+        menu.getMenu().setGroupCheckable(1, true, false);
+        openHereItem.setCheckable(true);
+        openHereItem.setChecked(!StartupScreenPreference.isScreensaver(this));
+        android.view.MenuItem alertsItem = menu.getMenu().add(2, 0, 2, "PlanetHour alerts");
+        menu.getMenu().setGroupCheckable(2, true, false);
+        alertsItem.setCheckable(true);
+        alertsItem.setChecked(PlanetHourMonitorService.isEnabled(this));
+        android.view.MenuItem statusItem = menu.getMenu().add(2, 1, 3, "Show hora in status bar");
+        statusItem.setCheckable(true);
+        statusItem.setChecked(StatusBarPreference.isEnabled(this));
+        menu.getMenu().add(0, 11, 4, "Themes");
+        menu.getMenu().add(0, 12, 5, "All planet scores");
+        android.view.MenuItem zodiacItem = menu.getMenu().add(0, 14, 6, "Zodiac options");
+        menu.getMenu().add(0, 13, 7, "Help");
+        menu.getMenu().add(3, 0, 8, "Exit PlanetHour");
         menu.setOnMenuItemClickListener(item -> {
-            startActivity(new Intent(this, ScreensaverActivity.class));
+            if (item == openHereItem) {
+                StartupScreenPreference.select(this, false);
+                Toast.makeText(this, "PlanetHour will open in the main list", Toast.LENGTH_SHORT).show();
+            } else if (item == alertsItem) {
+                if (PlanetHourMonitorService.isEnabled(this)) {
+                    PlanetHourMonitorService.stop(this);
+                    Toast.makeText(this, "PlanetHour alerts disabled", Toast.LENGTH_SHORT).show();
+                } else {
+                    enableAlerts();
+                }
+            } else if (item == statusItem) {
+                StatusBarPreference.setEnabled(this, !StatusBarPreference.isEnabled(this));
+                Toast.makeText(this, StatusBarPreference.isEnabled(this)
+                        ? "Status-bar hora enabled" : "Status-bar hora disabled", Toast.LENGTH_SHORT).show();
+            } else if ("Exit PlanetHour".contentEquals(item.getTitle())) {
+                finishAffinity();
+            } else if ("Themes".contentEquals(item.getTitle())) {
+                showThemeMenu();
+            } else if ("All planet scores".contentEquals(item.getTitle())) {
+                startActivity(new Intent(this, PlanetScoresActivity.class));
+            } else if (item == zodiacItem) {
+                showZodiacMenu();
+            } else if ("Help".contentEquals(item.getTitle())) {
+                startActivity(new Intent(this, HelpActivity.class));
+            } else {
+                startActivity(new Intent(this, ScreensaverActivity.class));
+            }
             return true;
         });
         menu.show();
     }
 
+    private void showZodiacMenu() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(14), dp(4), dp(14), dp(4));
+        panel.setBackgroundColor(SURFACE);
+        android.widget.CheckBox enabled = new android.widget.CheckBox(this);
+        enabled.setText("Use Zodiac");
+        enabled.setTextColor(TEXT);
+        enabled.setChecked(ZodiacSettings.enabled(this));
+        panel.addView(enabled, params(-1, dp(48)));
+        TextView label = text("Tropical or Sidereal astrology", 14, TEXT, true);
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        panel.addView(label, params(-1, dp(32)));
+        android.widget.Spinner spinner = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> ayanamsaAdapter = new android.widget.ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, ZodiacSettings.AYANAMSA_NAMES) {
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                TextView view = (TextView) super.getView(position, convertView, parent);
+                view.setTextColor(TEXT); view.setTextSize(15); view.setGravity(Gravity.CENTER_VERTICAL); view.setPadding(dp(12), 0, dp(12), 0);
+                return view;
+            }
+            @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {
+                TextView view = (TextView) super.getDropDownView(position, convertView, parent);
+                view.setTextColor(TEXT); view.setBackgroundColor(SURFACE); view.setPadding(dp(12), dp(10), dp(12), dp(10));
+                return view;
+            }
+        };
+        spinner.setAdapter(ayanamsaAdapter);
+        spinner.setBackground(button("Ayanamsa").getBackground());
+        spinner.setPopupBackgroundDrawable(panelBackgroundDrawable(SURFACE, BORDER));
+        spinner.setSelection(ZodiacSettings.ayanamsa(this));
+        panel.addView(spinner, params(-1, dp(48)));
+        new AlertDialog.Builder(this).setTitle("Zodiac options").setView(panel)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("OK", (d, w) -> {
+                    ZodiacSettings.setEnabled(this, enabled.isChecked());
+                    ZodiacSettings.setAyanamsa(this, spinner.getSelectedItemPosition());
+                    renderHours();
+                }).show();
+    }
+
+    private GradientDrawable panelBackgroundDrawable(int fill, int stroke) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fill);
+        drawable.setCornerRadius(dp(4));
+        drawable.setStroke(dp(1), stroke);
+        return drawable;
+    }
+
+    private void installLauncherShortcutIfNeeded() {
+        if (getSharedPreferences("app", MODE_PRIVATE).getBoolean("launcher_shortcut_sent", false)) return;
+        try {
+            Intent shortcut = new Intent("com.android.launcher.action.INSTALL_SHORTCUT");
+            shortcut.putExtra(Intent.EXTRA_SHORTCUT_NAME, "PlanetHour");
+            shortcut.putExtra(Intent.EXTRA_SHORTCUT_ICON_RESOURCE,
+                    Intent.ShortcutIconResource.fromContext(this, R.mipmap.ic_launcher));
+            shortcut.putExtra(Intent.EXTRA_SHORTCUT_INTENT, new Intent(this, MainActivity.class));
+            sendBroadcast(shortcut);
+        } catch (RuntimeException ignored) {}
+        getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("launcher_shortcut_sent", true).apply();
+    }
+
+    private void showThemeMenu() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(12), dp(4), dp(12), dp(4));
+        panel.setBackgroundColor(SURFACE);
+        final int[] pendingTheme = {ThemeStore.selected(this)};
+        final String[] pendingMode = {planetDisplayMode};
+        TextView[] swatches = new TextView[ThemeStore.NAMES.length];
+        for (int i = 0; i < ThemeStore.NAMES.length; i++) {
+            final int theme = i;
+            TextView swatch = text(ThemeStore.NAMES[i] + (pendingTheme[0] == i ? "  ✓" : ""), 15,
+                    contrastColor(ThemeStore.backgroundFor(this, i)), true);
+            swatch.setGravity(Gravity.CENTER_VERTICAL);
+            swatch.setPadding(dp(14), 0, dp(14), 0);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(ThemeStore.backgroundFor(this, i));
+            bg.setCornerRadius(dp(5));
+            bg.setStroke(dp(1), ThemeStore.borderFor(this, i));
+            swatch.setBackground(bg);
+            panel.addView(swatch, params(-1, dp(44)));
+            swatches[i] = swatch;
+            swatch.setOnClickListener(v -> {
+                pendingTheme[0] = theme;
+                for (int j = 0; j < swatches.length; j++) swatches[j].setText(ThemeStore.NAMES[j] + (pendingTheme[0] == j ? "  ✓" : ""));
+            });
+        }
+        TextView displayTitle = text("Planet display", 14, TEXT, true);
+        displayTitle.setGravity(Gravity.CENTER_VERTICAL);
+        panel.addView(displayTitle, params(-1, dp(36)));
+        String[] modes = {"Planet icons", "Planet symbols", "None"};
+        String[] values = {"icons", "symbols", "none"};
+        TextView[] modeViews = new TextView[modes.length];
+        for (int i = 0; i < modes.length; i++) {
+            final String value = values[i];
+            TextView mode = text(modes[i] + (value.equals(pendingMode[0]) ? "  ✓" : ""), 14,
+                    contrastColor(SURFACE), false);
+            mode.setGravity(Gravity.CENTER_VERTICAL);
+            mode.setPadding(dp(14), 0, dp(14), 0);
+            android.graphics.drawable.GradientDrawable modeBackground = new android.graphics.drawable.GradientDrawable();
+            modeBackground.setColor(SURFACE);
+            modeBackground.setCornerRadius(dp(4));
+            modeBackground.setStroke(dp(1), BORDER);
+            mode.setBackground(modeBackground);
+            panel.addView(mode, params(-1, dp(40)));
+            modeViews[i] = mode;
+            mode.setOnClickListener(v -> {
+                pendingMode[0] = value;
+                for (int j = 0; j < modeViews.length; j++) modeViews[j].setText(modes[j] + (values[j].equals(pendingMode[0]) ? "  ✓" : ""));
+            });
+        }
+        new AlertDialog.Builder(this).setTitle("Themes").setView(panel)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("OK", (dialog, which) -> {
+                    ThemeStore.select(this, pendingTheme[0]);
+                    ThemeStore.setDisplayMode(this, pendingMode[0]);
+                    recreate();
+                }).show();
+    }
+
+    private int contrastColor(int color) {
+        return (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) > 145000
+                ? Color.BLACK : Color.WHITE;
+    }
+
     private void renderHours() {
         if (content == null || location == null) return;
+        final int renderVersion = ++scheduleRenderVersion;
         int priorScrollY = scrollContainer.getScrollY();
-        while (content.getChildCount() > STATIC_CHILD_COUNT) content.removeViewAt(STATIC_CHILD_COUNT);
+        content.removeAllViews();
         placeButton.setText(location.name);
-        SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault());
+        SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, d MMM yy", Locale.getDefault());
         dateFormat.setTimeZone(TimeZone.getDefault());
         dateButton.setText(dateFormat.format(selectedDay.getTime()));
         updateCounters();
-        updateAlertsButton();
 
         List<HourSegment> periods;
         try {
@@ -252,12 +567,16 @@ public final class MainActivity extends Activity {
                     selectedDay.get(Calendar.YEAR), selectedDay.get(Calendar.MONTH), selectedDay.get(Calendar.DAY_OF_MONTH),
                     TimeZone.getDefault());
         } catch (RuntimeException error) {
-            content.addView(text("Sunrise and sunset could not be calculated for this date.", 16, MUTED, false));
+            sunriseLabel.setText("Sunrise  —");
+            sunsetLabel.setText("Sunset  —");
+            dayPlanetLabel.setText("DAY PLANET - UNAVAILABLE");
+            nextSunriseTimeLabel.setText("—");
             return;
         }
 
         HourSegment firstDay = null;
         HourSegment lastDay = null;
+        long nextSunriseMillis = Long.MIN_VALUE;
         activeHoraRow = null;
         long now = System.currentTimeMillis();
         HourSegment current = null;
@@ -267,39 +586,18 @@ public final class MainActivity extends Activity {
             if (!period.special && period.daytime) {
                 if (firstDay == null) firstDay = period;
                 lastDay = period;
+            } else if (!period.special && !period.daytime) {
+                nextSunriseMillis = Math.max(nextSunriseMillis, period.endMillis);
             }
         }
         if (selectedToday) current = HoraEngine.currentHora(location, now, TimeZone.getDefault());
 
-        if (firstDay != null && lastDay != null) {
-            TextView sunTimes = text("Sunrise  " + formatTime(firstDay.startMillis)
-                    + "       Sunset  " + formatTime(lastDay.endMillis), 14, MUTED, false);
-            LinearLayout.LayoutParams sunParams = params(-1, -2);
-            sunParams.topMargin = dp(16);
-            sunParams.bottomMargin = dp(10);
-            content.addView(sunTimes, sunParams);
-        }
-
-        if (current != null) {
-            LinearLayout currentCard = new LinearLayout(this);
-            currentCard.setOrientation(LinearLayout.VERTICAL);
-            currentCard.setPadding(dp(16), dp(12), dp(16), dp(12));
-            currentCard.setBackgroundColor(SURFACE);
-            currentCard.addView(text("NOW · " + current.name, 20, ACCENT, true));
-            TextView ends = text("This hora ends at " + formatTime(current.endMillis), 14, TEXT, false);
-            LinearLayout.LayoutParams endsParams = params(-1, -2);
-            endsParams.topMargin = dp(3);
-            currentCard.addView(ends, endsParams);
-            LinearLayout.LayoutParams cardParams = params(-1, -2);
-            cardParams.bottomMargin = dp(14);
-            content.addView(currentCard, cardParams);
-        }
-
-        TextView heading = text("TODAY'S HORA AND KAALAM WINDOWS", 12, MUTED, true);
-        heading.setLetterSpacing(.08f);
-        LinearLayout.LayoutParams headingParams = params(-1, -2);
-        headingParams.bottomMargin = dp(8);
-        content.addView(heading, headingParams);
+        sunriseLabel.setText(firstDay == null ? "Sunrise  —" : "Sunrise  " + formatTime(firstDay.startMillis));
+        sunsetLabel.setText(lastDay == null ? "Sunset  —" : "Sunset  " + formatTime(lastDay.endMillis));
+        dayPlanetLabel.setText(firstDay == null ? "DAY PLANET - UNAVAILABLE"
+                : "DAY PLANET - " + firstDay.name.toUpperCase(Locale.ROOT));
+        nextSunriseTimeLabel.setText(nextSunriseMillis == Long.MIN_VALUE
+                ? "—" : formatTime(nextSunriseMillis));
         boolean nightStartSpacerAdded = false;
         for (HourSegment period : periods) {
             if (!period.special && !period.daytime && !nightStartSpacerAdded) {
@@ -307,89 +605,304 @@ public final class MainActivity extends Activity {
                 content.addView(spacer, params(1, dp(12)));
                 nightStartSpacerAdded = true;
             }
-            boolean active = samePeriod(period, current);
+            boolean active = samePeriod(period, current)
+                    || (selectedToday && period.special && now >= period.startMillis && now < period.endMillis);
             View row = hourRow(period, active);
             content.addView(row);
             if (active) activeHoraRow = row;
         }
+        View rowToReveal = activeHoraRow;
         scrollContainer.post(() -> {
-            if (!initialSchedulePositioned && activeHoraRow != null) {
-                scrollContainer.scrollTo(0, Math.max(0, activeHoraRow.getTop() - dp(120)));
-                initialSchedulePositioned = true;
+            if (renderVersion != scheduleRenderVersion) return;
+            if (!initialSchedulePositioned && rowToReveal != null) {
+                revealCurrentHora(rowToReveal, renderVersion, 0);
             } else {
                 scrollContainer.scrollTo(0, priorScrollY);
             }
         });
     }
 
+    private void revealCurrentHora(View row, int renderVersion, int attempt) {
+        if (renderVersion != scheduleRenderVersion || initialSchedulePositioned || row.getParent() != content) return;
+        if (scrollContainer.getHeight() == 0 || row.getHeight() == 0) {
+            if (attempt < 12) scrollContainer.postDelayed(() -> revealCurrentHora(row, renderVersion, attempt + 1), 32L);
+            return;
+        }
+        scrollContainer.scrollTo(0, Math.max(0, row.getTop() - dp(80)));
+        initialSchedulePositioned = true;
+    }
+
     private View hourRow(HourSegment segment, boolean current) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(11), dp(14), dp(11));
-        row.setBackgroundColor(current ? Color.rgb(238, 211, 168) : SURFACE);
+        GradientDrawable rowBackground = new GradientDrawable();
+        rowBackground.setColor(current ? SELECTED_ROW : (segment.daytime ? dayRowSurface() : nightRowSurface()));
+        rowBackground.setCornerRadius(dp(4));
+        rowBackground.setStroke(dp(1), current ? BORDER : BORDER);
+        row.setBackground(rowBackground);
+        row.setClickable(true);
+        row.setOnClickListener(view -> showSchedulePeriod(segment));
         LinearLayout.LayoutParams rowParams = params(-1, -2);
         rowParams.bottomMargin = dp(3);
         row.setLayoutParams(rowParams);
 
+        if ("icons".equals(planetDisplayMode)) {
+            Bitmap icon = planetIcon(segment.name);
+            if (icon != null) {
+                ImageView image = new ImageView(this);
+                image.setImageBitmap(icon);
+                image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                LinearLayout.LayoutParams iconParams = params(dp(34), dp(34));
+                iconParams.rightMargin = dp(8);
+                row.addView(image, iconParams);
+            }
+        } else if ("symbols".equals(planetDisplayMode)) {
+            TextView symbol = text(PlanetSymbols.symbol(segment.name), 23, current ? contrastColor(SELECTED_ROW) : TEXT, true);
+            symbol.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams symbolParams = params(dp(34), dp(34));
+            symbolParams.rightMargin = dp(8);
+            row.addView(symbol, symbolParams);
+        }
+
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         TextView name = text(segment.name, 15,
-                current ? Color.rgb(44, 33, 24) : (segment.special ? ACCENT : TEXT), current || segment.special);
-        TextView span = text(segment.daytime ? "Day span" : "Night span", 12,
-                current ? Color.rgb(74, 57, 40) : MUTED, current);
+                current ? contrastColor(SELECTED_ROW) : (segment.special ? ACCENT : TEXT), current || segment.special);
+        name.setTypeface(Typeface.create(Typeface.MONOSPACE, current || segment.special ? Typeface.BOLD : Typeface.NORMAL));
+        String spanText = segment.daytime ? "Day span" : "Night span";
+        if (ZodiacSettings.enabled(this)) {
+            String zodiac = ZodiacEngine.label(this, segment.name, segment.startMillis);
+            if (zodiac != null) spanText = zodiac;
+        }
+        TextView span = text(spanText, 12,
+                current ? contrastColor(SELECTED_ROW) : MUTED, current);
+        span.setTypeface(Typeface.create(Typeface.MONOSPACE, current ? Typeface.BOLD : Typeface.NORMAL));
         labels.addView(name);
         labels.addView(span);
         row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
 
         TextView times = text(formatTime(segment.startMillis) + " – " + formatTime(segment.endMillis), 14,
-                current ? Color.rgb(44, 33, 24) : TEXT, current);
+                current ? contrastColor(SELECTED_ROW) : TEXT, current);
+        times.setTypeface(Typeface.create(Typeface.MONOSPACE, current ? Typeface.BOLD : Typeface.NORMAL));
         times.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         row.addView(times);
         return row;
     }
 
+    private Bitmap planetIcon(String name) {
+        String key;
+        if (name.startsWith("Rahu")) key = "rahu";
+        else if (name.startsWith("Gulika")) key = "gulika";
+        else if (name.startsWith("Yamaganda")) key = "yamag";
+        else if (name.startsWith("Ketu")) key = "ketu";
+        else key = name.toLowerCase(Locale.ROOT);
+        if (planetIcons.containsKey(key)) return planetIcons.get(key);
+        try (java.io.InputStream input = getAssets().open("planets/" + key + ".png")) {
+            Bitmap icon = BitmapFactory.decodeStream(input);
+            planetIcons.put(key, icon);
+            return icon;
+        } catch (IOException ignored) {
+            planetIcons.put(key, null);
+            return null;
+        }
+    }
+
+    /** Day rows are 25% lighter than the theme surface. */
+    private int dayRowSurface() {
+        return Color.rgb(
+                Math.round(Color.red(SURFACE) * .75f + 255 * .25f),
+                Math.round(Color.green(SURFACE) * .75f + 255 * .25f),
+                Math.round(Color.blue(SURFACE) * .75f + 255 * .25f));
+    }
+
+    /** Night rows are 25% darker than the theme surface. */
+    private int nightRowSurface() {
+        return Color.rgb(
+                Math.round(Color.red(SURFACE) * .75f),
+                Math.round(Color.green(SURFACE) * .75f),
+                Math.round(Color.blue(SURFACE) * .75f));
+    }
+
+    private void showSchedulePeriod(HourSegment segment) {
+        long now = System.currentTimeMillis();
+        if (segment.special || segment.startMillis > now) {
+            PlanetInfoDialog.show(this, "About " + segment.name, segment.name);
+            return;
+        }
+        HourSegment current = HoraEngine.currentHora(location, now, TimeZone.getDefault());
+        String title = current != null && samePeriod(current, segment)
+                ? "How's the current hour going?"
+                : "How was the time from " + formatTime(segment.startMillis) + " to "
+                        + formatTime(segment.endMillis) + "?";
+        showHoraPrompt(segment, title, false,
+                PlanetInfoDialog.description(segment.name));
+    }
+
     private void showLocationOptions() {
         new AlertDialog.Builder(this).setTitle("Location")
-                .setItems(new String[]{"Search offline city list", "Enter coordinates"}, (dialog, which) -> {
+                .setItems(new String[]{"Search by place name", "Enter coordinates"}, (dialog, which) -> {
                     if (which == 0) showPlacePicker();
                     else showCoordinateEntry();
                 }).setNegativeButton("Cancel", null).show();
     }
 
     private void showPlacePicker() {
-        EditText search = new EditText(this);
-        search.setSingleLine(true);
-        search.setHint("Search city or country");
-        search.setPadding(dp(16), dp(8), dp(16), dp(8));
+        EditText search = editText("Search city or place name", InputType.TYPE_CLASS_TEXT);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        List<PlaceSearchResult> results = new ArrayList<>();
+        List<PlaceSearchResult> onlineResults = new ArrayList<>();
+        String[] onlineQuery = {""};
+        ArrayAdapter<PlaceSearchResult> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_list_item_1, results);
         ListView list = new ListView(this);
-        ArrayAdapter<PlaceChoice> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, places);
         list.setAdapter(adapter);
+        TextView status = text("Type a name to search saved offline cities, or search online for more places.",
+                13, MUTED, false);
+        status.setPadding(dp(16), dp(8), dp(16), dp(8));
+        Button onlineSearch = button("Search online");
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(search);
-        box.addView(list, new LinearLayout.LayoutParams(-1, dp(420)));
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Offline city list")
+        box.addView(onlineSearch, params(-1, dp(44)));
+        box.addView(status);
+        box.addView(list, new LinearLayout.LayoutParams(-1, dp(360)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Search places")
                 .setView(box).setNegativeButton("Cancel", null).create();
+        Runnable refreshResults = () -> {
+            String query = search.getText().toString().trim();
+            results.clear();
+            if (query.isEmpty()) {
+                status.setText("Type a name to search saved offline cities, or search online for more places.");
+            } else {
+                if (query.equalsIgnoreCase(onlineQuery[0])) results.addAll(onlineResults);
+                int matches = 0;
+                for (PlaceChoice place : places) {
+                    if (!place.label.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) continue;
+                    TrackerLocation offlineLocation = place.toLocation();
+                    if (isDuplicateOfOnline(offlineLocation, results)) continue;
+                    results.add(new PlaceSearchResult(place.label, offlineLocation, false));
+                    if (++matches >= 100) break;
+                }
+                status.setText(results.isEmpty() ? "No matches yet. Try an online search." :
+                        "Online results appear first; saved offline cities remain available below.");
+            }
+            adapter.notifyDataSetChanged();
+        };
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                adapter.getFilter().filter(s);
+                refreshResults.run();
             }
             @Override public void afterTextChanged(Editable s) {}
         });
-        list.setOnItemClickListener((parent, view, position, id) -> {
-            location = adapter.getItem(position).toLocation();
-            LocationStore.save(this, location);
-            if (showingCurrentPlanetaryDay) {
-                selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), TimeZone.getDefault());
+        Runnable runOnlineSearch = () -> searchPlacesOnline(search.getText().toString(), dialog,
+                status, results, onlineResults, onlineQuery, refreshResults);
+        onlineSearch.setOnClickListener(view -> runOnlineSearch.run());
+        search.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                runOnlineSearch.run();
+                return true;
             }
+            return false;
+        });
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            saveLocation(adapter.getItem(position).location);
             dialog.dismiss();
-            observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
-            HoraAlarmScheduler.scheduleNext(this);
-            renderHours();
         });
         dialog.show();
+        refreshResults.run();
+    }
+
+    private void searchPlacesOnline(String query, AlertDialog dialog, TextView status,
+                                    List<PlaceSearchResult> results, List<PlaceSearchResult> onlineResults,
+                                    String[] onlineQuery, Runnable refreshResults) {
+        String trimmed = query == null ? "" : query.trim();
+        if (trimmed.isEmpty()) {
+            status.setText("Enter a place name to search online.");
+            return;
+        }
+        if (!Geocoder.isPresent()) {
+            status.setText("Online place search is unavailable on this device. Offline city search still works.");
+            return;
+        }
+        status.setText("Searching online…");
+        Geocoder geocoder = new Geocoder(this, Locale.getDefault());
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                geocoder.getFromLocationName(trimmed, 8, new Geocoder.GeocodeListener() {
+                    @Override public void onGeocode(List<Address> addresses) {
+                        runOnUiThread(() -> applyOnlineResults(trimmed, addresses, dialog, status,
+                                results, onlineResults, onlineQuery, refreshResults));
+                    }
+
+                    @Override public void onError(String errorMessage) {
+                        runOnUiThread(() -> {
+                            if (dialog.isShowing()) status.setText(
+                                    "Online search failed. Saved offline city matches are still available.");
+                        });
+                    }
+                });
+            } catch (RuntimeException error) {
+                status.setText("Online search failed. Saved offline city matches are still available.");
+            }
+        } else {
+            GEOCODER_EXECUTOR.execute(() -> {
+                try {
+                    List<Address> addresses = geocoder.getFromLocationName(trimmed, 8);
+                    runOnUiThread(() -> applyOnlineResults(trimmed, addresses, dialog, status,
+                            results, onlineResults, onlineQuery, refreshResults));
+                } catch (IOException | RuntimeException error) {
+                    runOnUiThread(() -> {
+                        if (dialog.isShowing()) status.setText(
+                                "Online search failed. Saved offline city matches are still available.");
+                    });
+                }
+            });
+        }
+    }
+
+    private void applyOnlineResults(String query, List<Address> addresses, AlertDialog dialog, TextView status,
+                                    List<PlaceSearchResult> results, List<PlaceSearchResult> onlineResults,
+                                    String[] onlineQuery, Runnable refreshResults) {
+        if (!dialog.isShowing()) return;
+        onlineResults.clear();
+        if (addresses != null) {
+            for (Address address : addresses) {
+                if (!address.hasLatitude() || !address.hasLongitude()) continue;
+                String label = address.getAddressLine(0);
+                if (label == null || label.trim().isEmpty()) label = address.getFeatureName();
+                if (label == null || label.trim().isEmpty()) label = query;
+                onlineResults.add(new PlaceSearchResult(label,
+                        new TrackerLocation(label, address.getLatitude(), address.getLongitude()), true));
+            }
+        }
+        onlineQuery[0] = query;
+        refreshResults.run();
+        if (onlineResults.isEmpty()) status.setText(
+                "No online matches. Saved offline city matches are still available.");
+    }
+
+    private boolean isDuplicateOfOnline(TrackerLocation offline, List<PlaceSearchResult> visibleResults) {
+        for (PlaceSearchResult visible : visibleResults) {
+            if (!visible.online) continue;
+            if (visible.location.name.equalsIgnoreCase(offline.name)) return true;
+            double latDifference = Math.abs(visible.location.latitude - offline.latitude);
+            double lonDifference = Math.abs(visible.location.longitude - offline.longitude);
+            if (latDifference < .04 && lonDifference < .04) return true;
+        }
+        return false;
+    }
+
+    private void saveLocation(TrackerLocation saved) {
+        location = saved;
+        LocationStore.save(this, location);
+        if (showingCurrentPlanetaryDay) {
+            selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), TimeZone.getDefault());
+        }
+        observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
+        HoraAlarmScheduler.scheduleNext(this);
+        renderHours();
     }
 
     private void showCoordinateEntry() {
@@ -431,12 +944,29 @@ public final class MainActivity extends Activity {
 
     private void showDatePicker() {
         DatePickerDialog dialog = new DatePickerDialog(this, (view, year, month, dayOfMonth) -> {
-            showingCurrentPlanetaryDay = false;
             selectedDay.set(year, month, dayOfMonth, 12, 0, 0);
             selectedDay.set(Calendar.MILLISECOND, 0);
+            showingCurrentPlanetaryDay = sameCalendarDate(selectedDay,
+                    HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), TimeZone.getDefault()));
             renderHours();
         }, selectedDay.get(Calendar.YEAR), selectedDay.get(Calendar.MONTH), selectedDay.get(Calendar.DAY_OF_MONTH));
         dialog.show();
+    }
+
+    private void rollDate(int amount) {
+        selectedDay.add(Calendar.DATE, amount);
+        Calendar currentPlanetaryDate = HoraEngine.planetaryDateAt(
+                location, System.currentTimeMillis(), TimeZone.getDefault());
+        showingCurrentPlanetaryDay = sameCalendarDate(selectedDay, currentPlanetaryDate);
+        renderHours();
+    }
+
+    private Button dateArrow(String glyph) {
+        Button arrow = button(glyph);
+        arrow.setTextSize(25);
+        arrow.setMinWidth(0);
+        arrow.setContentDescription(glyph.equals("‹") ? "Previous date" : "Next date");
+        return arrow;
     }
 
     private void updateAutomaticPlanetaryDate() {
@@ -470,8 +1000,14 @@ public final class MainActivity extends Activity {
         counterRow.removeAllViews();
         TrackerDatabase db = new TrackerDatabase(this);
         int[] totals;
+        HourSegment currentHora = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
+        if (countersTitle != null) {
+            countersTitle.setText(currentHora == null ? "YOUR PLANET HOUR SCORE FOR TODAY"
+                    : "YOUR " + currentHora.name.toUpperCase(Locale.ROOT) + " HOUR SCORE FOR TODAY");
+        }
         try {
-            totals = db.totals();
+            totals = db.totalsForPlanetToday(currentHora == null ? null : currentHora.name,
+                    System.currentTimeMillis());
         } finally {
             db.close();
         }
@@ -481,24 +1017,94 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < TrackerDatabase.CATEGORIES.length; i++) {
             TextView value = text(TrackerDatabase.LABELS[i] + "\n" + totals[i], 12, textColors[i], true);
             value.setGravity(Gravity.CENTER);
+            value.setPadding(dp(3), dp(3), dp(3), dp(3));
             value.setBackgroundColor(colors[i]);
+            value.setClickable(true);
+            value.setOnClickListener(view -> startActivity(new Intent(this, PlanetScoresActivity.class)));
             LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
             if (i > 0) cell.leftMargin = dp(4);
             counterRow.addView(value, cell);
         }
     }
 
-    private void updateAlertsButton() {
-        if (alertsButton == null) return;
-        boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-                || ((AlarmManager) getSystemService(ALARM_SERVICE)).canScheduleExactAlarms();
-        boolean notifications = Build.VERSION.SDK_INT < 33
-                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
-        alertsButton.setText(exact && notifications ? "Hora alerts enabled" : "Enable hora alerts");
+    private void showAllPlanetScores() {
+        TrackerDatabase db = new TrackerDatabase(this);
+        int[][] totals;
+        try { totals = db.totalsByPlanet(PLANETS); } finally { db.close(); }
+        LinearLayout table = new LinearLayout(this);
+        table.setOrientation(LinearLayout.VERTICAL);
+        table.setPadding(dp(12), dp(4), dp(12), dp(4));
+        int[] scoreColors = {Color.rgb(190, 57, 57), Color.rgb(51, 105, 169),
+                Color.rgb(62, 129, 70), Color.rgb(206, 174, 57)};
+        LinearLayout header = new LinearLayout(this);
+        header.addView(text("Planet", 12, MUTED, true), new LinearLayout.LayoutParams(0, -2, 1.2f));
+        for (int c = 0; c < TrackerDatabase.LABELS.length; c++) {
+            header.addView(text(TrackerDatabase.LABELS[c], 11, scoreColors[c], true),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        table.addView(header);
+        for (int p = 0; p < PLANETS.length; p++) {
+            final int row = p;
+            LinearLayout line = new LinearLayout(this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPadding(0, dp(7), 0, dp(7));
+            line.setClickable(true);
+            line.setOnClickListener(v -> showPlanetScorePrompt(PLANETS[row]));
+            line.addView(text(PLANETS[p], 13, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1.2f));
+            for (int c = 0; c < TrackerDatabase.CATEGORIES.length; c++) {
+                line.addView(text(Integer.toString(totals[p][c]), 13, scoreColors[c], true), new LinearLayout.LayoutParams(0, -2, 1));
+            }
+            table.addView(line);
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("All planet scores")
+                .setView(table).setNegativeButton("Clear all", (d, w) -> {
+                    TrackerDatabase clearDb = new TrackerDatabase(this);
+                    try { clearDb.clearAll(); } finally { clearDb.close(); }
+                    updateCounters();
+                    TrackerWidgetProvider.updateAll(this);
+                }).setPositiveButton("Ok", null).create();
+        dialog.show();
+    }
+
+    private void showPlanetScorePrompt(String planet) {
+        long now = System.currentTimeMillis();
+        HourSegment current = HoraEngine.currentHora(location, now, TimeZone.getDefault());
+        HourSegment period = current != null && planet.equalsIgnoreCase(current.name)
+                ? current : new HourSegment(planet, now, now + 1, true, false);
+        showHoraPrompt(period, "modify " + planet + " score", false);
     }
 
     private void enableAlerts() {
         HoraNotification.createChannel(this);
+        showAlertAccessRationale(false);
+    }
+
+    private void showAlertAccessRationale(boolean firstRun) {
+        String message = "PlanetHour uses notifications to keep a two-line current-hora status visible and to alert when a hora changes. "
+                + "Alarms & reminders allow alerts to line up with hora boundaries. Allowing background battery use helps Android keep this monitor running.\n\n"
+                + "Internet access enables searching place names online; Android grants this access at install, so it has no permission popup. "
+                + "A place name you search is sent to the device's geocoding provider. Saved coordinates and tracker history stay on this device; PlanetHour has no app server.";
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(firstRun ? "Set up PlanetHour access" : "PlanetHour alerts and access")
+                .setMessage(message)
+                .setPositiveButton("Continue", (ignored, which) -> {
+                    getSharedPreferences("permissions", MODE_PRIVATE).edit()
+                            .putBoolean("first_run_rationale_seen", true).apply();
+                    requestNotificationAccess();
+                })
+                .setNegativeButton(firstRun ? "Not now" : "Cancel", (ignored, which) -> {
+                    if (firstRun) {
+                        getSharedPreferences("permissions", MODE_PRIVATE).edit()
+                                .putBoolean("first_run_rationale_seen", true).apply();
+                        launchDeferredScreensaver();
+                    }
+                })
+                .setCancelable(false)
+                .create();
+        dialog.show();
+    }
+
+    private void requestNotificationAccess() {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
@@ -513,17 +1119,50 @@ public final class MainActivity extends Activity {
             if (manager != null && !manager.canScheduleExactAlarms()) {
                 Intent settings = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                         Uri.parse("package:" + getPackageName()));
-                startActivityForResult(settings, REQUEST_EXACT_ALARM);
-                return;
+                try {
+                    startActivityForResult(settings, REQUEST_EXACT_ALARM);
+                    return;
+                } catch (RuntimeException ignored) {}
             }
         }
         HoraAlarmScheduler.scheduleNext(this);
-        updateAlertsButton();
+        requestBatteryOptimizationAccess();
+    }
+
+    private void requestBatteryOptimizationAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            android.os.PowerManager power = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (power != null && !power.isIgnoringBatteryOptimizations(getPackageName())) {
+                Intent settings = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName()));
+                try {
+                    startActivityForResult(settings, REQUEST_BATTERY_OPTIMIZATION);
+                    return;
+                } catch (RuntimeException ignored) {}
+            }
+        }
+        finishAlertAccessSetup();
+    }
+
+    private void finishAlertAccessSetup() {
+        getSharedPreferences("permissions", MODE_PRIVATE).edit()
+                .putBoolean("monitoring_enabled", true).apply();
+        HoraAlarmScheduler.scheduleNext(this);
+        PlanetHourMonitorService.start(this);
+        Toast.makeText(this, "PlanetHour hora monitoring is on", Toast.LENGTH_SHORT).show();
+        launchDeferredScreensaver();
+    }
+
+    private void launchDeferredScreensaver() {
+        if (!launchScreensaverAfterAccessSetup) return;
+        launchScreensaverAfterAccessSetup = false;
+        startActivity(new Intent(this, ScreensaverActivity.class));
     }
 
     private void handleForegroundHoraChange() {
         HourSegment current = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
-        if (current != null && observedHora != null && current.startMillis != observedHora.startMillis) {
+        if (PlanetHourMonitorService.isEnabled(this)
+                && current != null && observedHora != null && current.startMillis != observedHora.startMillis) {
             showHoraPrompt(observedHora);
         }
         observedHora = current;
@@ -535,11 +1174,26 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void showCurrentHourPrompt() {
+        HourSegment current = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
+        if (current != null) showHoraPrompt(current, "How's the current hour going?", false, null);
+    }
+
     private void showHoraPrompt(HourSegment ended) {
-        if (ended.endMillis == lastPromptedEndMillis) return;
-        lastPromptedEndMillis = ended.endMillis;
+        showHoraPrompt(ended, "How did the last hour go?", true, null);
+    }
+
+    private void showHoraPrompt(HourSegment ended, String title, boolean deduplicate) {
+        showHoraPrompt(ended, title, deduplicate, null);
+    }
+
+    private void showHoraPrompt(HourSegment ended, String title, boolean deduplicate, String aboutMessage) {
+        if (deduplicate) {
+            if (ended.endMillis == lastPromptedEndMillis) return;
+            lastPromptedEndMillis = ended.endMillis;
+        }
         if (horaDialog != null && horaDialog.isShowing()) return;
-        playReminder();
+        if (!resumed) playReminder();
         stagedEvents.clear();
         stagedTotals.clear();
         pendingPopupTaps.clear();
@@ -548,6 +1202,11 @@ public final class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(18), dp(4), dp(18), dp(2));
+        if (aboutMessage != null) {
+            TextView about = text(aboutMessage, 14, Color.rgb(55, 45, 37), false);
+            about.setPadding(0, dp(4), 0, dp(10));
+            panel.addView(about);
+        }
         panel.addView(text("" + ended.name + " hora · " + formatTime(ended.startMillis)
                 + "–" + formatTime(ended.endMillis), 14, MUTED, false));
         int[] colors = {Color.rgb(190, 57, 57), Color.rgb(51, 105, 169),
@@ -555,20 +1214,37 @@ public final class MainActivity extends Activity {
         int[] textColors = {Color.WHITE, Color.WHITE, Color.WHITE, Color.rgb(33, 27, 22)};
         for (int i = 0; i < TrackerDatabase.CATEGORIES.length; i++) {
             final String category = TrackerDatabase.CATEGORIES[i];
+            LinearLayout actionRow = new LinearLayout(this);
+            actionRow.setGravity(Gravity.CENTER_VERTICAL);
+            Button minus = new Button(this);
+            minus.setText("−");
+            minus.setTextSize(20);
+            minus.setTextColor(textColors[i]);
+            minus.setBackgroundTintList(android.content.res.ColorStateList.valueOf(colors[i]));
+            actionRow.addView(minus, params(dp(52), dp(50)));
             Button action = new Button(this);
             action.setAllCaps(false);
             action.setTextColor(textColors[i]);
             action.setBackgroundTintList(android.content.res.ColorStateList.valueOf(colors[i]));
-            LinearLayout.LayoutParams actionParams = params(-1, dp(50));
-            actionParams.topMargin = dp(7);
-            panel.addView(action, actionParams);
+            LinearLayout.LayoutParams actionParams = params(0, dp(50));
+            actionParams.weight = 1;
+            actionRow.addView(action, actionParams);
+            Button plus = new Button(this);
+            plus.setText("+");
+            plus.setTextSize(20);
+            plus.setTextColor(textColors[i]);
+            plus.setBackgroundTintList(android.content.res.ColorStateList.valueOf(colors[i]));
+            actionRow.addView(plus, params(dp(52), dp(50)));
+            panel.addView(actionRow);
             stagedButtons.put(category, action);
-            action.setOnClickListener(view -> handlePopupTap(category, ended.endMillis));
+            long eventSeconds = popupEventSeconds(ended.endMillis);
+            minus.setOnClickListener(view -> stage(category, -1, eventSeconds));
+            plus.setOnClickListener(view -> stage(category, 1, eventSeconds));
             updateStagedButton(category);
         }
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("How did the last hour go?")
+                .setTitle(title)
                 .setView(panel)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("OK", null)
@@ -592,22 +1268,28 @@ public final class MainActivity extends Activity {
 
     private void handlePopupTap(String category, long horaEndMillis) {
         long now = System.currentTimeMillis();
+        long eventSeconds = popupEventSeconds(horaEndMillis);
         PendingPopupTap previous = pendingPopupTaps.get(category);
         if (previous != null && now - previous.tappedAtMillis <= DOUBLE_TAP_MS) {
             tapHandler.removeCallbacks(previous.commit);
             pendingPopupTaps.remove(category);
-            stage(category, -1, now / 1000L);
+            stage(category, -1, eventSeconds);
             return;
         }
         PendingPopupTap current = new PendingPopupTap(now, () -> {
             if (pendingPopupTaps.get(category) == null
                     || pendingPopupTaps.get(category).tappedAtMillis != now) return;
             pendingPopupTaps.remove(category);
-            stage(category, 1, now / 1000L);
+            stage(category, 1, eventSeconds);
         });
         current.horaEndMillis = horaEndMillis;
         pendingPopupTaps.put(category, current);
         tapHandler.postDelayed(current.commit, DOUBLE_TAP_MS);
+    }
+
+    private long popupEventSeconds(long horaEndMillis) {
+        long now = System.currentTimeMillis();
+        return horaEndMillis <= now ? Math.max(0L, horaEndMillis / 1000L - 60L) : now / 1000L;
     }
 
     private void flushPendingPopupTaps() {
@@ -643,12 +1325,28 @@ public final class MainActivity extends Activity {
         try {
             for (StagedEvent event : stagedEvents) {
                 db.append(event.category, event.delta, TrackerDatabase.SOURCE_POPUP, ended, event.eventSeconds);
+                for (HourSegment overlapping : overlappingHinduPeriods(ended)) {
+                    db.append(event.category, event.delta, TrackerDatabase.SOURCE_POPUP,
+                            overlapping, event.eventSeconds);
+                }
             }
         } finally {
             db.close();
         }
         TrackerWidgetProvider.updateAll(this);
         renderHours();
+    }
+
+    private List<HourSegment> overlappingHinduPeriods(HourSegment regular) {
+        List<HourSegment> result = new ArrayList<>();
+        if (regular == null || regular.special || location == null) return result;
+        try {
+            for (HourSegment period : HoraEngine.aroundNow(location, regular.startMillis, TimeZone.getDefault())) {
+                if (!period.special || !(period.name.startsWith("Rahu") || period.name.startsWith("Ketu"))) continue;
+                if (period.startMillis < regular.endMillis && period.endMillis > regular.startMillis) result.add(period);
+            }
+        } catch (RuntimeException ignored) {}
+        return result;
     }
 
     private void playReminder() {
@@ -668,7 +1366,7 @@ public final class MainActivity extends Activity {
     }
 
     private String formatTime(long time) {
-        SimpleDateFormat format = new SimpleDateFormat("h:mm a", Locale.getDefault());
+        SimpleDateFormat format = new SimpleDateFormat("hh:mm a", Locale.getDefault());
         format.setTimeZone(TimeZone.getDefault());
         return format.format(time);
     }
@@ -677,8 +1375,14 @@ public final class MainActivity extends Activity {
         Button button = new Button(this);
         button.setText(label);
         button.setTextColor(TEXT);
+        button.setBackgroundTintList(null);
         button.setAllCaps(false);
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(SURFACE));
+        button.setPadding(dp(8), dp(4), dp(8), dp(4));
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(SURFACE);
+        background.setCornerRadius(dp(4));
+        background.setStroke(dp(1), BORDER);
+        button.setBackground(background);
         return button;
     }
 
@@ -736,6 +1440,20 @@ public final class MainActivity extends Activity {
             return new TrackerLocation(label,
                     TrackerLocation.fromDdm(latitude, northSouth),
                     TrackerLocation.fromDdm(longitude, eastWest));
+        }
+
+        @Override public String toString() { return label; }
+    }
+
+    private static final class PlaceSearchResult {
+        final String label;
+        final TrackerLocation location;
+        final boolean online;
+
+        PlaceSearchResult(String label, TrackerLocation location, boolean online) {
+            this.label = label;
+            this.location = location;
+            this.online = online;
         }
 
         @Override public String toString() { return label; }

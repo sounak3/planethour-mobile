@@ -9,7 +9,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 /** Local append-only tap history shared by the popup and home-screen widget. */
 final class TrackerDatabase extends SQLiteOpenHelper {
     static final String[] CATEGORIES = {"identity", "work", "education", "relation"};
-    static final String[] LABELS = {"Identity", "Work", "Education", "Relation"};
+    static final String[] LABELS = {"Self", "Work", "Learning", "Relation"};
     static final String SOURCE_POPUP = "popup";
     static final String SOURCE_WIDGET = "widget";
 
@@ -58,9 +58,17 @@ final class TrackerDatabase extends SQLiteOpenHelper {
     }
 
     synchronized int[] totals() {
+        return totalsForPlanet(null);
+    }
+
+    synchronized int[] totalsForPlanet(String planet) {
         int[] totals = new int[CATEGORIES.length];
+        String selection = planet == null ? null : "hora_planet = ?";
+        String[] args = planet == null ? null : new String[]{planet};
         try (Cursor cursor = getReadableDatabase().rawQuery(
-                "SELECT category, COALESCE(SUM(delta), 0) FROM " + TABLE + " GROUP BY category", null)) {
+                "SELECT category, COALESCE(SUM(delta), 0) FROM " + TABLE
+                        + (selection == null ? "" : " WHERE " + selection)
+                        + " GROUP BY category", args)) {
             while (cursor.moveToNext()) {
                 int index = indexOf(cursor.getString(0));
                 if (index >= 0) totals[index] = cursor.getInt(1);
@@ -68,6 +76,70 @@ final class TrackerDatabase extends SQLiteOpenHelper {
         }
         return totals;
     }
+
+    synchronized int[] totalsForPeriod(HourSegment period) {
+        int[] totals = new int[CATEGORIES.length];
+        if (period == null) return totals;
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT category, COALESCE(SUM(delta), 0) FROM " + TABLE
+                        + " WHERE hora_start_millis = ? AND hora_end_millis = ? GROUP BY category",
+                new String[]{Long.toString(period.startMillis), Long.toString(period.endMillis)})) {
+            while (cursor.moveToNext()) {
+                int index = indexOf(cursor.getString(0));
+                if (index >= 0) totals[index] = cursor.getInt(1);
+            }
+        }
+        return totals;
+    }
+
+    synchronized int[] totalsForPlanetToday(String planet, long nowMillis) {
+        int[] totals = new int[CATEGORIES.length];
+        if (planet == null) return totals;
+        java.util.Calendar day = java.util.Calendar.getInstance();
+        day.setTimeInMillis(nowMillis);
+        day.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        day.set(java.util.Calendar.MINUTE, 0);
+        day.set(java.util.Calendar.SECOND, 0);
+        day.set(java.util.Calendar.MILLISECOND, 0);
+        long from = day.getTimeInMillis() / 1000L;
+        long to = from + 86400L;
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT category, COALESCE(SUM(delta), 0) FROM " + TABLE
+                        + " WHERE hora_planet = ? AND event_time_seconds >= ? AND event_time_seconds < ? GROUP BY category",
+                new String[]{planet, Long.toString(from), Long.toString(to)})) {
+            while (cursor.moveToNext()) {
+                int index = indexOf(cursor.getString(0));
+                if (index >= 0) totals[index] = cursor.getInt(1);
+            }
+        }
+        return totals;
+    }
+
+    synchronized int[][] totalsByPlanet(String[] planets) {
+        return totalsByPlanet(planets, Long.MIN_VALUE, Long.MAX_VALUE);
+    }
+
+    synchronized int[][] totalsByPlanet(String[] planets, long fromSeconds, long toSeconds) {
+        int[][] totals = new int[planets.length][CATEGORIES.length];
+        boolean bounded = fromSeconds != Long.MIN_VALUE || toSeconds != Long.MAX_VALUE;
+        String[] args = bounded ? new String[]{Long.toString(fromSeconds), Long.toString(toSeconds)} : null;
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT hora_planet, category, COALESCE(SUM(delta), 0) FROM " + TABLE
+                        + (bounded ? " WHERE event_time_seconds >= ? AND event_time_seconds < ?" : "")
+                        + " GROUP BY hora_planet, category", args)) {
+            while (cursor.moveToNext()) {
+                int planetIndex = -1;
+                for (int i = 0; i < planets.length; i++) {
+                    if (planets[i].equalsIgnoreCase(cursor.getString(0))) { planetIndex = i; break; }
+                }
+                int categoryIndex = indexOf(cursor.getString(1));
+                if (planetIndex >= 0 && categoryIndex >= 0) totals[planetIndex][categoryIndex] = cursor.getInt(2);
+            }
+        }
+        return totals;
+    }
+
+    synchronized void clearAll() { getWritableDatabase().delete(TABLE, null, null); }
 
     synchronized Cursor eventsBetween(long fromSeconds, long toSeconds) {
         return getReadableDatabase().query(TABLE,

@@ -42,6 +42,8 @@ public final class ScreensaverActivity extends Activity {
     private AnimatedPlanetView animatedView;
     private TextView menuButton;
     private PopupWindow menuPopup;
+    private boolean menuVisible = true;
+    private boolean bottomControlsVisible = true;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -64,13 +66,15 @@ public final class ScreensaverActivity extends Activity {
         menuParams.topMargin = dp(20);
         root.addView(menuButton, menuParams);
         menuButton.setOnClickListener(view -> showControlsMenu());
+        animatedView.setDoubleTapListener(this::toggleScreenControls);
         setContentView(root);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        hideSystemBars();
+        if (bottomControlsVisible) showBottomControls();
+        else hideSystemBars();
         if (animatedView != null) animatedView.resumeAnimation();
     }
 
@@ -92,16 +96,35 @@ public final class ScreensaverActivity extends Activity {
         }
     }
 
+    private void showBottomControls() {
+        if (Build.VERSION.SDK_INT >= 19) {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
+    }
+
+    private void toggleScreenControls() {
+        menuVisible = !menuVisible;
+        bottomControlsVisible = menuVisible;
+        menuButton.setVisibility(menuVisible ? View.VISIBLE : View.GONE);
+        if (bottomControlsVisible) showBottomControls();
+        else hideSystemBars();
+    }
+
     private void showControlsMenu() {
         if (menuPopup != null && menuPopup.isShowing()) {
             menuPopup.dismiss();
             return;
         }
         String[] actions = {
-                "About Planets", "Background", "Toggle Settings",
+                "Main list mode", "Start in this screen", "Background", "Toggle Settings",
                 "Reduce text size", "Increase text size", "Scroll text up", "Scroll text down",
-                "Main list mode", "Help", "Exit PlanetHour"
+                "Help", "Exit PlanetHour"
         };
+        if (StartupScreenPreference.isScreensaver(this)) actions[1] += "  ✓";
         LinearLayout items = new LinearLayout(this);
         items.setOrientation(LinearLayout.VERTICAL);
         items.setPadding(dp(7), dp(7), dp(7), dp(7));
@@ -128,7 +151,10 @@ public final class ScreensaverActivity extends Activity {
         scroll.setBackgroundColor(Color.rgb(27, 23, 20));
         scroll.addView(items);
         int availableHeight = getResources().getDisplayMetrics().heightPixels - dp(90);
-        menuPopup = new PopupWindow(scroll, dp(292), Math.min(dp(610), availableHeight), true);
+        items.measure(View.MeasureSpec.makeMeasureSpec(dp(292), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(availableHeight, View.MeasureSpec.AT_MOST));
+        int menuHeight = Math.max(dp(48), Math.min(items.getMeasuredHeight(), availableHeight));
+        menuPopup = new PopupWindow(scroll, dp(292), menuHeight, true);
         menuPopup.setBackgroundDrawable(new ColorDrawable(Color.rgb(27, 23, 20)));
         menuPopup.setOutsideTouchable(true);
         menuPopup.setElevation(dp(12));
@@ -137,16 +163,21 @@ public final class ScreensaverActivity extends Activity {
 
     private void runMenuAction(int index) {
         switch (index) {
-            case 0: showPlanetAboutMenu(); break;
-            case 1: showBackgroundMenu(); break;
-            case 2: showSettings(); break;
-            case 3: animatedView.changeTextSize(-1); break;
-            case 4: animatedView.changeTextSize(1); break;
-            case 5: animatedView.scrollText(-1); break;
-            case 6: animatedView.scrollText(1); break;
-            case 7: finish(); break;
+            case 0: finish(); break;
+            case 1:
+                StartupScreenPreference.select(this, true);
+                Toast.makeText(this, "PlanetHour will open in screensaver mode", Toast.LENGTH_SHORT).show();
+                break;
+            case 2: showBackgroundMenu(); break;
+            case 3: showSettings(); break;
+            case 4: animatedView.changeTextSize(-1); break;
+            case 5: animatedView.changeTextSize(1); break;
+            case 6: animatedView.scrollText(-1); break;
+            case 7: animatedView.scrollText(1); break;
             case 8: showHelp(); break;
-            case 9: finishAffinity(); break;
+            case 9:
+                finishAffinity();
+                break;
             default: break;
         }
     }
@@ -161,7 +192,7 @@ public final class ScreensaverActivity extends Activity {
     }
 
     private void showBackgroundMenu() {
-        String[] backgrounds = {"Legacy", "Milky Way", "Deep Space", "Infrared Galaxy"};
+        String[] backgrounds = {"Classic stars", "Milky Way", "Deep Space", "Infrared Galaxy"};
         backgrounds[animatedView.getBackgroundStyle()] += "  ✓";
         new AlertDialog.Builder(this).setTitle("Background")
                 .setItems(backgrounds, (dialog, choice) -> animatedView.setBackgroundStyle(choice))
@@ -169,29 +200,11 @@ public final class ScreensaverActivity extends Activity {
     }
 
     private void showPlanetInfo(String title, String name) {
-        String description = planetDescription(name);
-        new AlertDialog.Builder(this).setTitle(title + ": " + name)
-                .setMessage(description).setPositiveButton("Close", null).show();
-    }
-
-    private String planetDescription(String name) {
-        if ("Saturn".equalsIgnoreCase(name)) return "Saturn is associated with discipline, patience, boundaries, organization, and long-term work.";
-        if ("Jupiter".equalsIgnoreCase(name)) return "Jupiter is associated with expansion, opportunity, higher learning, wisdom, and generosity.";
-        if ("Mars".equalsIgnoreCase(name)) return "Mars is associated with energy, courage, initiative, protection, and decisive action.";
-        if ("Sun".equalsIgnoreCase(name)) return "The Sun is associated with vitality, creativity, authority, recognition, and self-expression.";
-        if ("Venus".equalsIgnoreCase(name)) return "Venus is associated with harmony, relationships, art, beauty, and pleasure.";
-        if ("Mercury".equalsIgnoreCase(name)) return "Mercury is associated with communication, learning, thought, travel, and paperwork.";
-        if ("Moon".equalsIgnoreCase(name)) return "The Moon is associated with emotions, nurturing, change, compassion, and the public.";
-        if (name != null && name.toLowerCase(Locale.ROOT).contains("rahu")) return "Rahu is associated with strong desire and ambition; the original app also describes this period as suitable for Durga worship.";
-        if (name != null && name.toLowerCase(Locale.ROOT).contains("gulika")) return "Gulika is associated with repetition and Saturn; the original app highlights building a house or acquiring assets.";
-        if (name != null && (name.toLowerCase(Locale.ROOT).contains("yama") || name.toLowerCase(Locale.ROOT).contains("ketu"))) return "Yamakantaka is associated with abrupt endings in the original app's interpretation.";
-        return "Planet details are not available for this period.";
+        PlanetInfoDialog.show(this, title + ": " + name, name);
     }
 
     private void showHelp() {
-        new AlertDialog.Builder(this).setTitle("PlanetHour screensaver help")
-                .setMessage("Swipe left, right, up, or down to set the starfield direction. The hamburger menu provides the original screensaver actions. Choose Main list mode to return to the tracker. Tapping the scene does not exit.")
-                .setPositiveButton("Close", null).show();
+        startActivity(new android.content.Intent(this, HelpActivity.class));
     }
 
     private void showSettings() {
@@ -199,12 +212,27 @@ public final class ScreensaverActivity extends Activity {
                 .setItems(new String[]{
                         "Animation: " + (animatedView.isAnimationEnabled() ? "On" : "Off"),
                         "Planet text: " + (animatedView.isTextVisible() ? "On" : "Off"),
-                        "Hindu planet art: " + (animatedView.isHinduPlanetVisible() ? "On" : "Off")
+                        "Hindu planet art: " + (animatedView.isHinduPlanetVisible() ? "On" : "Off"),
+                        "Planet tap info: " + (animatedView.isPlanetTapInfoEnabled() ? "On" : "Off"),
+                        "Planet switch duration: " + animatedView.getAlternationDurationSeconds() + " seconds"
                 }, (dialog, choice) -> {
                     if (choice == 0) animatedView.toggleAnimation();
                     else if (choice == 1) animatedView.toggleText();
                     else if (choice == 2) animatedView.toggleHinduPlanet();
+                    else if (choice == 3) animatedView.togglePlanetTapInfo();
+                    else if (choice == 4) showAlternationDurationMenu();
                 }).setNegativeButton("Close", null).show();
+    }
+
+    private void showAlternationDurationMenu() {
+        String[] choices = new String[10];
+        for (int i = 0; i < choices.length; i++) choices[i] = (i + 1) + (i == 0 ? " second" : " seconds");
+        new AlertDialog.Builder(this).setTitle("Planet switch duration")
+                .setSingleChoiceItems(choices, animatedView.getAlternationDurationSeconds() - 1,
+                        (dialog, choice) -> {
+                            animatedView.setAlternationDurationSeconds(choice + 1);
+                            dialog.dismiss();
+                        }).setNegativeButton("Back", null).show();
     }
 
     private int dp(float value) {
@@ -218,6 +246,7 @@ public final class ScreensaverActivity extends Activity {
         static final int BACKGROUND_INFRARED_GALAXY = 3;
         private static final long FRAME_MS = 50L;
         private final Handler handler = new Handler(Looper.getMainLooper());
+        private final Activity activity;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint skyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -230,7 +259,7 @@ public final class ScreensaverActivity extends Activity {
         private final Bitmap earthSunWithoutSun;
         private final Bitmap earthMoonWithoutMoon;
         private final Bitmap[] planets = new Bitmap[7];
-        private final Bitmap[] hinduPlanets = new Bitmap[3];
+        private final Bitmap[] hinduPlanets = new Bitmap[4];
         private final Star[] milkyStars = new Star[520];
         private final Star[] deepStars = new Star[210];
         private static final int[] STAR_COLORS = {
@@ -243,8 +272,15 @@ public final class ScreensaverActivity extends Activity {
                     if (motionEnabled) frame++;
                     boolean scheduleChanged = now - lastScheduleUpdate >= 30_000L;
                     if (scheduleChanged) updateSchedule();
-                    if (motionEnabled || scheduleChanged) invalidate();
-                    handler.postDelayed(this, motionEnabled ? FRAME_MS : 5_000L);
+                    boolean needsHinduAlternation = hinduPlanetVisible
+                            && (!activeSpecials.isEmpty() || !nextSpecials.isEmpty());
+                    if (motionEnabled || scheduleChanged || needsHinduAlternation) invalidate();
+                    long delay = motionEnabled ? FRAME_MS : 5_000L;
+                    if (!motionEnabled && needsHinduAlternation) {
+                        long phaseMillis = alternationDurationSeconds * 1_000L;
+                        delay = phaseMillis - now % phaseMillis;
+                    }
+                    handler.postDelayed(this, delay);
                 }
             }
         };
@@ -252,8 +288,8 @@ public final class ScreensaverActivity extends Activity {
         private HourSegment current;
         private HourSegment dayRuler;
         private HourSegment next;
-        private HourSegment activeSpecial;
-        private HourSegment nextSpecial;
+        private final List<HourSegment> activeSpecials = new java.util.ArrayList<>();
+        private final List<HourSegment> nextSpecials = new java.util.ArrayList<>();
         private Calendar planetaryDate;
         private long lastScheduleUpdate;
         private long frame;
@@ -261,10 +297,23 @@ public final class ScreensaverActivity extends Activity {
         private boolean motionEnabled = true;
         private boolean textVisible = true;
         private boolean hinduPlanetVisible;
+        private boolean planetTapInfoEnabled = true;
+        private int alternationDurationSeconds = 3;
         private float textScale = 1f;
         private float textVerticalOffset;
         private float downX;
         private float downY;
+        private float lastTapX;
+        private float lastTapY;
+        private long lastTapTime;
+        private Runnable pendingPlanetTap;
+        private RectF dayPlanetTapBounds;
+        private RectF currentPlanetTapBounds;
+        private RectF nextPlanetTapBounds;
+        private String dayPlanetTapName;
+        private String currentPlanetTapName;
+        private String nextPlanetTapName;
+        private Runnable doubleTapListener;
         private int starDirectionX = 1;
         private int starDirectionY;
         private int backgroundStyle = BACKGROUND_LEGACY;
@@ -272,16 +321,23 @@ public final class ScreensaverActivity extends Activity {
         private float cachedBackgroundHeight = -1f;
         private Shader milkyBandShader;
         private Shader infraredNebulaShader;
-        private final SimpleDateFormat timeFormat = new SimpleDateFormat("h:mm a", Locale.getDefault());
-        private final SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault());
+        private final SimpleDateFormat timeFormat = new SimpleDateFormat("hh:mm a", Locale.getDefault());
+        private final SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, d MMM", Locale.getDefault());
 
         AnimatedPlanetView(Activity activity) {
             super(activity);
+            this.activity = activity;
             setBackgroundColor(Color.BLACK);
             setContentDescription("Animated PlanetHour screensaver. Swipe to change the starfield direction. Open the menu for controls.");
             location = LocationStore.load(activity);
             backgroundStyle = activity.getSharedPreferences("screensaver", android.content.Context.MODE_PRIVATE)
                     .getInt("background_style", BACKGROUND_LEGACY);
+            alternationDurationSeconds = Math.max(1, Math.min(10, activity.getSharedPreferences(
+                    "screensaver", android.content.Context.MODE_PRIVATE).getInt("planet_switch_seconds", 3)));
+            hinduPlanetVisible = activity.getSharedPreferences("screensaver", android.content.Context.MODE_PRIVATE)
+                    .getBoolean("hindu_planet_visible", false);
+            planetTapInfoEnabled = activity.getSharedPreferences("screensaver", android.content.Context.MODE_PRIVATE)
+                    .getBoolean("planet_tap_info_enabled", true);
             stars = load(activity, "star.png");
             earthSun = load(activity, "earthsun.png");
             earthMoon = load(activity, "earthmoon.png");
@@ -297,6 +353,7 @@ public final class ScreensaverActivity extends Activity {
             hinduPlanets[0] = load(activity, "rahu.png");
             hinduPlanets[1] = load(activity, "gulika.png");
             hinduPlanets[2] = load(activity, "yamag.png");
+            hinduPlanets[3] = load(activity, "ketu.png");
             Random random = new Random(7112026L);
             for (int i = 0; i < milkyStars.length; i++) {
                 float x = random.nextFloat();
@@ -348,9 +405,29 @@ public final class ScreensaverActivity extends Activity {
         boolean isAnimationEnabled() { return motionEnabled; }
         boolean isTextVisible() { return textVisible; }
         boolean isHinduPlanetVisible() { return hinduPlanetVisible; }
+        boolean isPlanetTapInfoEnabled() { return planetTapInfoEnabled; }
         void toggleAnimation() { motionEnabled = !motionEnabled; invalidate(); startFrameLoop(); }
         void toggleText() { textVisible = !textVisible; invalidate(); }
-        void toggleHinduPlanet() { hinduPlanetVisible = !hinduPlanetVisible; invalidate(); }
+        void toggleHinduPlanet() {
+            hinduPlanetVisible = !hinduPlanetVisible;
+            getContext().getSharedPreferences("screensaver", android.content.Context.MODE_PRIVATE).edit()
+                    .putBoolean("hindu_planet_visible", hinduPlanetVisible).apply();
+            invalidate();
+            startFrameLoop();
+        }
+        void togglePlanetTapInfo() {
+            planetTapInfoEnabled = !planetTapInfoEnabled;
+            getContext().getSharedPreferences("screensaver", android.content.Context.MODE_PRIVATE).edit()
+                    .putBoolean("planet_tap_info_enabled", planetTapInfoEnabled).apply();
+        }
+        int getAlternationDurationSeconds() { return alternationDurationSeconds; }
+        void setAlternationDurationSeconds(int seconds) {
+            alternationDurationSeconds = Math.max(1, Math.min(10, seconds));
+            getContext().getSharedPreferences("screensaver", android.content.Context.MODE_PRIVATE).edit()
+                    .putInt("planet_switch_seconds", alternationDurationSeconds).apply();
+            invalidate();
+            startFrameLoop();
+        }
         void setBackgroundStyle(int style) {
             if (style < BACKGROUND_LEGACY || style > BACKGROUND_INFRARED_GALAXY) return;
             backgroundStyle = style;
@@ -359,16 +436,26 @@ public final class ScreensaverActivity extends Activity {
             invalidate();
         }
         int getBackgroundStyle() { return backgroundStyle; }
+        void setDoubleTapListener(Runnable listener) { doubleTapListener = listener; }
         void changeTextSize(int amount) { textScale = Math.max(.75f, Math.min(1.5f, textScale + amount * .1f)); invalidate(); }
         void scrollText(int direction) { textVerticalOffset = Math.max(-dp(72), Math.min(dp(72), textVerticalOffset + direction * dp(18))); invalidate(); }
         String dayRulerName() { return dayRuler == null ? "Planet" : dayRuler.name; }
         String currentPlanetName() {
-            if (hinduPlanetVisible) return activeSpecial != null ? activeSpecial.name : (nextSpecial == null ? "Rahu" : nextSpecial.name);
+            HourSegment special = selectedSpecial(activeSpecials);
+            if (special != null) return special.name;
             return current == null ? "Planet" : current.name;
         }
         String nextPlanetName() {
-            if (hinduPlanetVisible) return nextSpecial == null ? "Rahu" : nextSpecial.name;
+            HourSegment special = selectedSpecial(nextSpecials);
+            if (special != null) return special.name;
             return next == null ? "Planet" : next.name;
+        }
+
+        private HourSegment selectedSpecial(List<HourSegment> specials) {
+            if (!hinduPlanetVisible || specials == null || specials.isEmpty()) return null;
+            long phaseMillis = alternationDurationSeconds * 1_000L;
+            long phase = (System.currentTimeMillis() / phaseMillis) % (specials.size() + 1L);
+            return phase == 0L ? null : specials.get((int) phase - 1);
         }
 
         @Override public boolean onTouchEvent(MotionEvent event) {
@@ -382,6 +469,8 @@ public final class ScreensaverActivity extends Activity {
                 float dy = event.getY() - downY;
                 float threshold = dp(32);
                 if (Math.max(Math.abs(dx), Math.abs(dy)) >= threshold) {
+                    cancelPendingPlanetTap();
+                    lastTapTime = 0L;
                     if (Math.abs(dx) > Math.abs(dy) * 1.25f) {
                         starDirectionX = dx > 0 ? 1 : -1;
                         starDirectionY = 0;
@@ -393,10 +482,51 @@ public final class ScreensaverActivity extends Activity {
                         starDirectionY = dy > 0 ? 1 : -1;
                     }
                     invalidate();
+                } else {
+                    long eventTime = event.getEventTime();
+                    float tapDistanceX = event.getX() - lastTapX;
+                    float tapDistanceY = event.getY() - lastTapY;
+                    if (lastTapTime > 0L && eventTime - lastTapTime <= 350L
+                            && Math.hypot(tapDistanceX, tapDistanceY) <= dp(48)) {
+                        cancelPendingPlanetTap();
+                        lastTapTime = 0L;
+                        if (doubleTapListener != null) doubleTapListener.run();
+                    } else {
+                        lastTapTime = eventTime;
+                        lastTapX = event.getX();
+                        lastTapY = event.getY();
+                        schedulePlanetTapInfo(event.getX(), event.getY());
+                    }
                 }
                 return true;
             }
             return true;
+        }
+
+        private void schedulePlanetTapInfo(float x, float y) {
+            if (!planetTapInfoEnabled) return;
+            String name = planetAt(x, y);
+            if (name == null) return;
+            cancelPendingPlanetTap();
+            pendingPlanetTap = () -> {
+                pendingPlanetTap = null;
+                if (planetTapInfoEnabled) PlanetInfoDialog.show(activity, "About " + name, name);
+            };
+            handler.postDelayed(pendingPlanetTap, 350L);
+        }
+
+        private String planetAt(float x, float y) {
+            if (nextPlanetTapBounds != null && nextPlanetTapBounds.contains(x, y)) return nextPlanetTapName;
+            if (currentPlanetTapBounds != null && currentPlanetTapBounds.contains(x, y)) return currentPlanetTapName;
+            if (dayPlanetTapBounds != null && dayPlanetTapBounds.contains(x, y)) return dayPlanetTapName;
+            return null;
+        }
+
+        private void cancelPendingPlanetTap() {
+            if (pendingPlanetTap != null) {
+                handler.removeCallbacks(pendingPlanetTap);
+                pendingPlanetTap = null;
+            }
         }
 
         private void updateSchedule() {
@@ -411,8 +541,8 @@ public final class ScreensaverActivity extends Activity {
                 current = null;
                 dayRuler = null;
                 next = null;
-                activeSpecial = null;
-                nextSpecial = null;
+                activeSpecials.clear();
+                nextSpecials.clear();
                 for (HourSegment period : planetaryDay) {
                     if (!period.special && period.daytime
                             && (dayRuler == null || period.startMillis < dayRuler.startMillis)) dayRuler = period;
@@ -420,13 +550,21 @@ public final class ScreensaverActivity extends Activity {
                 for (HourSegment period : periods) {
                     if (period.special) {
                         if (isHinduPeriod(period)) {
-                            if (now >= period.startMillis && now < period.endMillis) activeSpecial = period;
-                            else if (period.startMillis > now && (nextSpecial == null || period.startMillis < nextSpecial.startMillis)) nextSpecial = period;
+                            if (now >= period.startMillis && now < period.endMillis) activeSpecials.add(period);
                         }
                         continue;
                     }
                     if (now >= period.startMillis && now < period.endMillis) current = period;
                     else if (period.startMillis > now && (next == null || period.startMillis < next.startMillis)) next = period;
+                }
+                if (next != null) {
+                    for (HourSegment period : periods) {
+                        if (period.special && isHinduPeriod(period) && period.startMillis > now
+                                && period.startMillis < next.endMillis && period.endMillis > next.startMillis) {
+                            nextSpecials.add(period);
+                        }
+                    }
+                    nextSpecials.sort(java.util.Comparator.comparingLong(period -> period.startMillis));
                 }
             } catch (RuntimeException ignored) {
                 planetaryDate = Calendar.getInstance(zone);
@@ -434,8 +572,8 @@ public final class ScreensaverActivity extends Activity {
                 current = null;
                 dayRuler = null;
                 next = null;
-                activeSpecial = null;
-                nextSpecial = null;
+                activeSpecials.clear();
+                nextSpecials.clear();
             }
             lastScheduleUpdate = now;
         }
@@ -444,6 +582,12 @@ public final class ScreensaverActivity extends Activity {
             super.onDraw(canvas);
             float width = getWidth();
             float height = getHeight();
+            dayPlanetTapBounds = null;
+            currentPlanetTapBounds = null;
+            nextPlanetTapBounds = null;
+            dayPlanetTapName = null;
+            currentPlanetTapName = null;
+            nextPlanetTapName = null;
             drawStars(canvas, width, height);
 
             boolean daytime = current != null && current.daytime;
@@ -458,7 +602,9 @@ public final class ScreensaverActivity extends Activity {
             float headerCenter = width / 2f + dp(28);
             float headerWidth = Math.max(dp(100), width - dp(100));
             if (planetaryDate != null) {
-                drawFitText(canvas, dateFormat.format(planetaryDate.getTime()), headerCenter,
+                String dateAndTime = dateFormat.format(planetaryDate.getTime()) + ", "
+                        + timeFormat.format(System.currentTimeMillis()).toLowerCase(Locale.getDefault());
+                drawFitText(canvas, dateAndTime, headerCenter,
                         dp(34), dp(15), Color.WHITE, true, headerWidth);
             }
             drawFitText(canvas, location.name, headerCenter, dp(57), dp(13), Color.LTGRAY, false, headerWidth);
@@ -474,8 +620,18 @@ public final class ScreensaverActivity extends Activity {
                 float dayY = -daySize * (1f - visibleHeight);
                 Bitmap dayImage = planets[planetIndex(dayRuler.name)];
                 if (dayImage != null) {
-                    canvas.drawBitmap(dayImage, null,
-                            new RectF(dayX, dayY, dayX + daySize, dayY + daySize), paint);
+                    dayPlanetTapBounds = new RectF(dayX, dayY, dayX + daySize, dayY + daySize);
+                    dayPlanetTapName = dayRuler.name;
+                    if (portrait && "Saturn".equalsIgnoreCase(dayRuler.name)) {
+                        float centerX = dayPlanetTapBounds.centerX();
+                        float centerY = dayPlanetTapBounds.centerY();
+                        canvas.save();
+                        canvas.scale(-1f, 1f, centerX, centerY);
+                        canvas.drawBitmap(dayImage, null, dayPlanetTapBounds, paint);
+                        canvas.restore();
+                    } else {
+                        canvas.drawBitmap(dayImage, null, dayPlanetTapBounds, paint);
+                    }
                 }
                 if (portrait) {
                     float labelX = daySize * visibleWidth + dp(4);
@@ -495,32 +651,28 @@ public final class ScreensaverActivity extends Activity {
             }
 
             if (current != null) {
-                HourSegment displayedSpecial = activeSpecial != null ? activeSpecial : nextSpecial;
-                int index = hinduPlanetVisible && displayedSpecial != null
-                        ? hinduPlanetIndex(displayedSpecial.name) : planetIndex(current.name);
+                HourSegment activeDisplaySpecial = selectedSpecial(activeSpecials);
+                boolean showActiveHindu = activeDisplaySpecial != null;
+                int index = showActiveHindu ? hinduPlanetIndex(activeDisplaySpecial.name) : planetIndex(current.name);
                 float size = portrait ? Math.min(width * .34f, height * .25f) * 1.1f
                         : Math.min(width * .25f, height * .43f);
                 float centerX = portrait ? width * .5f : width * .4f + size / 2f;
                 float centerY = height * (portrait ? .45f : .53f)
                         + (float) Math.sin(frame * .035d) * dp(5);
                 float pulse = 1f + (float) Math.sin(frame * .04d) * .025f;
-                Bitmap planet = hinduPlanetVisible && displayedSpecial != null
-                        ? hinduPlanets[index] : planets[index];
+                Bitmap planet = showActiveHindu ? hinduPlanets[index] : planets[index];
                 if (planet != null) {
                     float drawSize = size * pulse;
-                    canvas.drawBitmap(planet, null,
-                            new RectF(centerX - drawSize / 2f, centerY - drawSize / 2f,
-                                    centerX + drawSize / 2f, centerY + drawSize / 2f), paint);
+                    currentPlanetTapBounds = new RectF(centerX - drawSize / 2f, centerY - drawSize / 2f,
+                            centerX + drawSize / 2f, centerY + drawSize / 2f);
+                    currentPlanetTapName = showActiveHindu ? activeDisplaySpecial.name : current.name;
+                    canvas.drawBitmap(planet, null, currentPlanetTapBounds, paint);
                 }
-                String centerTitle = hinduPlanetVisible && displayedSpecial != null
-                        ? displayedSpecial.name : "Hour of " + current.name;
-                long boundary = hinduPlanetVisible && displayedSpecial != null
-                        ? (displayedSpecial == activeSpecial ? displayedSpecial.endMillis : displayedSpecial.startMillis)
-                        : current.endMillis;
+                String centerTitle = showActiveHindu ? activeDisplaySpecial.name : "Hour of " + current.name;
+                long boundary = showActiveHindu ? activeDisplaySpecial.endMillis : current.endMillis;
                 drawText(canvas, centerTitle, centerX, centerY + size * .76f,
                         dp(20), Color.WHITE, true, Paint.Align.CENTER);
-                drawText(canvas, (displayedSpecial != null && hinduPlanetVisible && displayedSpecial == nextSpecial
-                                ? "Starts " : "Ends ") + timeFormat.format(boundary), centerX,
+                drawText(canvas, "Ends " + timeFormat.format(boundary), centerX,
                         centerY + size * .76f + dp(26), dp(14), Color.LTGRAY, false, Paint.Align.CENTER);
             }
 
@@ -538,18 +690,29 @@ public final class ScreensaverActivity extends Activity {
                     nextX = nextCenterX - nextSize / 2f;
                 }
                 float nextY = portrait ? height * .72f : height * .52f;
-                drawSmallPlanet(canvas, next.name, nextX, nextY, nextSize);
+                HourSegment nextDisplaySpecial = selectedSpecial(nextSpecials);
+                boolean showNextHindu = nextDisplaySpecial != null;
+                String nextDisplayName = showNextHindu ? nextDisplaySpecial.name : next.name;
+                long nextDisplayStart = showNextHindu ? nextDisplaySpecial.startMillis : next.startMillis;
+                Bitmap nextImage = showNextHindu
+                        ? hinduPlanets[hinduPlanetIndex(nextDisplaySpecial.name)]
+                        : planets[planetIndex(next.name)];
+                if (nextImage != null) {
+                    nextPlanetTapBounds = new RectF(nextX, nextY, nextX + nextSize, nextY + nextSize);
+                    nextPlanetTapName = nextDisplayName;
+                    canvas.drawBitmap(nextImage, null, nextPlanetTapBounds, paint);
+                }
                 if (portrait) {
                     float labelX = nextX + nextSize + dp(12);
-                    drawText(canvas, "Next: " + next.name, labelX, nextY + nextSize * .43f,
+                    drawText(canvas, "Next: " + nextDisplayName, labelX, nextY + nextSize * .43f,
                             dp(14), Color.WHITE, true);
-                    drawText(canvas, timeFormat.format(next.startMillis), labelX,
+                    drawText(canvas, timeFormat.format(nextDisplayStart), labelX,
                             nextY + nextSize * .43f + dp(20), dp(12), Color.LTGRAY, false);
                 } else {
                     float labelY = nextY + nextSize + dp(20);
-                    drawFitText(canvas, "Next: " + next.name, nextX + nextSize / 2f,
+                    drawFitText(canvas, "Next: " + nextDisplayName, nextX + nextSize / 2f,
                             labelY, dp(13), Color.WHITE, true, width * .30f, Paint.Align.CENTER);
-                    drawFitText(canvas, timeFormat.format(next.startMillis), nextX + nextSize / 2f,
+                    drawFitText(canvas, timeFormat.format(nextDisplayStart), nextX + nextSize / 2f,
                             labelY + dp(19), dp(11), Color.LTGRAY, false, width * .30f, Paint.Align.CENTER);
                 }
             }
@@ -732,7 +895,7 @@ public final class ScreensaverActivity extends Activity {
 
         private static boolean isHinduPeriod(HourSegment period) {
             return period.name.startsWith("Rahu") || period.name.startsWith("Gulika")
-                    || period.name.startsWith("Yamaganda");
+                    || period.name.startsWith("Yamaganda") || period.name.startsWith("Ketu");
         }
 
         private static final class Star {
@@ -768,6 +931,7 @@ public final class ScreensaverActivity extends Activity {
         private static int hinduPlanetIndex(String name) {
             if (name != null && name.startsWith("Gulika")) return 1;
             if (name != null && name.startsWith("Yamaganda")) return 2;
+            if (name != null && name.startsWith("Ketu")) return 3;
             return 0;
         }
 

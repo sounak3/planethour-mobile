@@ -16,6 +16,7 @@ public final class HoraAlertReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         String action = intent == null ? null : intent.getAction();
         if (!ACTION_HORA_CHANGE.equals(action)) return;
+        if (!PlanetHourMonitorService.isEnabled(context)) return;
 
         HourSegment ended = fromIntent(intent);
         HoraAlarmScheduler.scheduleNext(context);

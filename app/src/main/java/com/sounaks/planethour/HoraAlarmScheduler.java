@@ -14,6 +14,10 @@ final class HoraAlarmScheduler {
     private HoraAlarmScheduler() {}
 
     static void scheduleNext(Context context) {
+        if (!PlanetHourMonitorService.isEnabled(context)) {
+            cancel(context);
+            return;
+        }
         TrackerLocation location = LocationStore.load(context);
         long now = System.currentTimeMillis();
         HourSegment active = null;
@@ -40,5 +44,16 @@ final class HoraAlarmScheduler {
         } else {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, active.endMillis, pendingIntent);
         }
+    }
+
+    static void cancel(Context context) {
+        Intent alarmIntent = new Intent(context, HoraAlertReceiver.class)
+                .setAction(HoraAlertReceiver.ACTION_HORA_CHANGE);
+        PendingIntent pendingIntent = PendingIntent.getBroadcast(context, REQUEST_CODE, alarmIntent,
+                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+        if (pendingIntent == null) return;
+        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarmManager != null) alarmManager.cancel(pendingIntent);
+        pendingIntent.cancel();
     }
 }

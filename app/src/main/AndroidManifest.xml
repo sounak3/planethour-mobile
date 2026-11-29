@@ -3,9 +3,16 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="PlanetHour"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/PlanetHourTheme">
         <activity
             android:name=".MainActivity"
@@ -17,7 +24,18 @@
             </intent-filter>
         </activity>
         <activity android:name=".ScreensaverActivity" android:exported="false" />
+        <activity android:name=".PlanetScoresActivity" android:exported="false" />
+        <activity android:name=".HelpActivity" android:exported="false" />
+        <activity android:name=".PlanetWidgetConfigActivity" android:exported="false" />
         <receiver android:name=".HoraAlertReceiver" android:exported="false" />
+        <service
+            android:name=".PlanetHourMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Continuous local hora-boundary monitoring with a persistent current-hora status notification." />
+        </service>
         <receiver android:name=".HoraSystemReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -42,6 +60,14 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_tracker_tall_info" />
+        </receiver>
+        <receiver android:name=".PlanetWidgetProvider" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_planet_hour_info" />
+        </receiver>
+        <receiver android:name=".PlanetIconWidgetProvider" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_planet_icon_info" />
         </receiver>
         <receiver android:name=".WidgetTapReceiver" android:exported="false" />
     </application>

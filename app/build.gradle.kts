@@ -19,3 +19,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    implementation(files("libs/ephemera.jar"))
+    implementation(files("libs/kotlin-stdlib.jar"))
+}

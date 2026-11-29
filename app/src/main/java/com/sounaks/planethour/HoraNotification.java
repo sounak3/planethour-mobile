@@ -11,6 +11,10 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 
+import java.text.SimpleDateFormat;
+import java.util.Locale;
+import java.util.TimeZone;
+
 final class HoraNotification {
     private static final String CHANNEL_ID = "hora_changes";
     private static final String CHANNEL_NAME = "Hora changes";
@@ -49,11 +53,24 @@ final class HoraNotification {
                 : new Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH);
         builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle("How did the last hour go?")
-                .setContentText(ended.name + " hora just ended")
+                .setContentText("- " + formatPeriod(ended))
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setAutoCancel(true)
                 .setContentIntent(contentIntent);
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) manager.notify(7412, builder.build());
+    }
+
+    private static String formatPeriod(HourSegment period) {
+        SimpleDateFormat format = new SimpleDateFormat("hh:mm a", Locale.getDefault());
+        format.setTimeZone(TimeZone.getDefault());
+        return PlanetSymbols.symbol(period.name) + " " + period.name.toLowerCase(Locale.getDefault()) + ": "
+                + format.format(period.startMillis).toLowerCase(Locale.getDefault()) + " - "
+                + format.format(period.endMillis).toLowerCase(Locale.getDefault());
+    }
+
+    static void cancel(Context context) {
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) manager.cancel(7412);
     }
 }
