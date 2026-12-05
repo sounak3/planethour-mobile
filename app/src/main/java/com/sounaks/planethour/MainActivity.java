@@ -394,7 +394,8 @@ public final class MainActivity extends Activity {
         android.view.MenuItem zodiacItem = menu.getMenu().add(0, 14, 6, "Zodiac options");
         menu.getMenu().add(0, 13, 7, "Help");
         menu.getMenu().add(0, 15, 8, "Time options");
-        menu.getMenu().add(3, 0, 9, "Exit PlanetHour");
+        menu.getMenu().add(0, 16, 9, "Score Options");
+        menu.getMenu().add(3, 0, 10, "Exit PlanetHour");
         menu.setOnMenuItemClickListener(item -> {
             if (item == openHereItem) {
                 StartupScreenPreference.select(this, false);
@@ -422,6 +423,8 @@ public final class MainActivity extends Activity {
                 startActivity(new Intent(this, HelpActivity.class));
             } else if ("Time options".contentEquals(item.getTitle())) {
                 showTimeOptions();
+            } else if ("Score Options".contentEquals(item.getTitle())) {
+                showScoreOptions();
             } else {
                 startActivity(new Intent(this, ScreensaverActivity.class));
             }
@@ -434,10 +437,6 @@ public final class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(16), dp(4), dp(16), dp(4));
-        TextView zone = text("Time zone (selected place)\n" + TimeDisplaySettings.zoneLabel(this),
-                14, TEXT, false);
-        zone.setPadding(0, dp(6), 0, dp(12));
-        panel.addView(zone, params(-1, -2));
         android.widget.RadioGroup clocks = new android.widget.RadioGroup(this);
         android.widget.RadioButton twelve = new android.widget.RadioButton(this);
         twelve.setText("12-hour clock (am/pm)");
@@ -458,6 +457,65 @@ public final class MainActivity extends Activity {
                     TimeDisplaySettings.set24Hour(this, clocks.getCheckedRadioButtonId() == twentyFour.getId());
                     renderHours();
                 }).show();
+    }
+
+    private void showScoreOptions() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(4), dp(16), dp(4));
+
+        TextView defaultTitle = text("Auto fill default planet feedback", 14, TEXT, true);
+        defaultTitle.setPadding(0, dp(4), 0, dp(2));
+        panel.addView(defaultTitle, params(-1, dp(32)));
+        android.widget.RadioGroup defaultGroup = new android.widget.RadioGroup(this);
+        android.widget.RadioButton negative = new android.widget.RadioButton(this);
+        negative.setText("Negative (−1)");
+        negative.setTextColor(TEXT);
+        negative.setId(View.generateViewId());
+        android.widget.RadioButton positive = new android.widget.RadioButton(this);
+        positive.setText("Positive (+1)");
+        positive.setTextColor(TEXT);
+        positive.setId(View.generateViewId());
+        defaultGroup.addView(negative, params(-1, dp(42)));
+        defaultGroup.addView(positive, params(-1, dp(42)));
+        defaultGroup.check(ScoreSettings.defaultDelta(this) < 0 ? negative.getId() : positive.getId());
+        panel.addView(defaultGroup, params(-1, -2));
+
+        TextView maxTitle = text("Max score change allowed per hour", 14, TEXT, true);
+        maxTitle.setPadding(0, dp(10), 0, dp(2));
+        panel.addView(maxTitle, params(-1, dp(32)));
+        android.widget.RadioGroup maxGroup = new android.widget.RadioGroup(this);
+        android.widget.RadioButton one = scoreRadio("± 1");
+        android.widget.RadioButton two = scoreRadio("± 2");
+        android.widget.RadioButton three = scoreRadio("± 3");
+        maxGroup.addView(one, params(-1, dp(42)));
+        maxGroup.addView(two, params(-1, dp(42)));
+        maxGroup.addView(three, params(-1, dp(42)));
+        int max = ScoreSettings.maxChange(this);
+        maxGroup.check(max == 2 ? two.getId() : max == 3 ? three.getId() : one.getId());
+        panel.addView(maxGroup, params(-1, -2));
+
+        android.widget.CheckBox noZero = new android.widget.CheckBox(this);
+        noZero.setText("Don't allow zero scores");
+        noZero.setTextColor(TEXT);
+        noZero.setChecked(ScoreSettings.disallowZero(this));
+        panel.addView(noZero, params(-1, dp(48)));
+        new AlertDialog.Builder(this).setTitle("Score Options").setView(panel)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("OK", (dialog, which) -> {
+                    int defaultDelta = defaultGroup.getCheckedRadioButtonId() == positive.getId() ? 1 : -1;
+                    int maxChange = maxGroup.getCheckedRadioButtonId() == two.getId() ? 2
+                            : maxGroup.getCheckedRadioButtonId() == three.getId() ? 3 : 1;
+                    ScoreSettings.save(this, defaultDelta, maxChange, noZero.isChecked());
+                }).show();
+    }
+
+    private android.widget.RadioButton scoreRadio(String label) {
+        android.widget.RadioButton radio = new android.widget.RadioButton(this);
+        radio.setText(label);
+        radio.setTextColor(TEXT);
+        radio.setId(View.generateViewId());
+        return radio;
     }
 
     private void showZodiacMenu() {
@@ -930,6 +988,10 @@ public final class MainActivity extends Activity {
     }
 
     private void saveLocation(TrackerLocation saved) {
+        if (!saved.timeZoneExplicit) {
+            showTimezoneChooser(saved);
+            return;
+        }
         location = saved;
         LocationStore.save(this, location);
         if (showingCurrentPlanetaryDay) {
@@ -938,6 +1000,33 @@ public final class MainActivity extends Activity {
         observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
         HoraAlarmScheduler.scheduleNext(this);
         renderHours();
+    }
+
+    private void showTimezoneChooser(TrackerLocation pending) {
+        String[] zones = java.util.TimeZone.getAvailableIDs();
+        java.util.Arrays.sort(zones);
+        android.widget.Spinner spinner = new android.widget.Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_dropdown_item, zones);
+        spinner.setAdapter(adapter);
+        String currentId = pending.timeZoneId;
+        int selected = java.util.Arrays.binarySearch(zones, currentId);
+        spinner.setSelection(selected >= 0 ? selected : Math.max(0, java.util.Arrays.binarySearch(zones,
+                java.util.TimeZone.getDefault().getID())));
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(4), dp(16), dp(4));
+        TextView hint = text("Choose the timezone for " + pending.name
+                + ". The phone timezone is selected until you confirm one.", 13, TEXT, false);
+        hint.setPadding(0, 0, 0, dp(8));
+        panel.addView(hint, params(-1, -2));
+        panel.addView(spinner, params(-1, dp(52)));
+        new AlertDialog.Builder(this).setTitle("Location timezone")
+                .setView(panel).setNegativeButton("Cancel", null)
+                .setPositiveButton("Use timezone", (dialog, which) -> {
+                    String zoneId = (String) spinner.getSelectedItem();
+                    saveLocation(new TrackerLocation(pending.name, pending.latitude, pending.longitude, zoneId));
+                }).show();
     }
 
     private void showCoordinateEntry() {
@@ -960,15 +1049,8 @@ public final class MainActivity extends Activity {
                 TrackerLocation saved = new TrackerLocation(name.getText().toString(),
                         Double.parseDouble(latitude.getText().toString().trim()),
                         Double.parseDouble(longitude.getText().toString().trim()));
-                location = saved;
-                LocationStore.save(this, location);
-                if (showingCurrentPlanetaryDay) {
-                    selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), location.zone());
-                }
-                observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
-                HoraAlarmScheduler.scheduleNext(this);
                 dialog.dismiss();
-                renderHours();
+                saveLocation(saved);
             } catch (RuntimeException error) {
                 Toast.makeText(this, error.getMessage() == null ? "Check the location values" : error.getMessage(),
                         Toast.LENGTH_LONG).show();
@@ -1288,6 +1370,9 @@ public final class MainActivity extends Activity {
             panel.addView(actionRow);
             stagedButtons.put(category, action);
             long eventSeconds = popupEventSeconds(ended.endMillis);
+            if (stagedEvents.isEmpty() || !stagedTotals.containsKey(category)) {
+                stage(category, ScoreSettings.defaultDelta(this), eventSeconds);
+            }
             minus.setOnClickListener(view -> { systemButtonFeedback(view); stage(category, -1, eventSeconds); });
             plus.setOnClickListener(view -> { systemButtonFeedback(view); stage(category, 1, eventSeconds); });
             updateStagedButton(category);
@@ -1356,7 +1441,10 @@ public final class MainActivity extends Activity {
         Integer existing = stagedTotals.get(category);
         int current = existing == null ? 0 : existing;
         int next = current + delta;
-        if (next == 0) next = delta > 0 ? 1 : -1;
+        if (ScoreSettings.disallowZero(this) && next == 0) next = delta > 0 ? 1 : -1;
+        int max = ScoreSettings.maxChange(this);
+        next = Math.max(-max, Math.min(max, next));
+        if (ScoreSettings.disallowZero(this) && next == 0) return;
         int applied = next - current;
         int unit = applied < 0 ? -1 : 1;
         for (int i = 0; i < Math.abs(applied); i++) {

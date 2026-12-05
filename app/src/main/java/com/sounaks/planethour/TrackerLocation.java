@@ -8,12 +8,18 @@ final class TrackerLocation {
     final double latitude;
     final double longitude;
     final String timeZoneId;
+    final boolean timeZoneExplicit;
 
     TrackerLocation(String name, double latitude, double longitude) {
-        this(name, latitude, longitude, TimeZone.getDefault().getID());
+        this(name, latitude, longitude, TimeZone.getDefault().getID(), false);
     }
 
     TrackerLocation(String name, double latitude, double longitude, String timeZoneId) {
+        this(name, latitude, longitude, timeZoneId, true);
+    }
+
+    private TrackerLocation(String name, double latitude, double longitude, String timeZoneId,
+                            boolean timeZoneExplicit) {
         if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("Enter a location name");
         if (!Double.isFinite(latitude) || latitude < -90 || latitude > 90) {
             throw new IllegalArgumentException("Latitude must be between -90 and 90");
@@ -26,6 +32,7 @@ final class TrackerLocation {
         this.longitude = longitude;
         this.timeZoneId = timeZoneId == null || timeZoneId.trim().isEmpty()
                 ? TimeZone.getDefault().getID() : timeZoneId.trim();
+        this.timeZoneExplicit = timeZoneExplicit;
     }
 
     static TrackerLocation newDelhi() {
