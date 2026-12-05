@@ -7,7 +7,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.TimeZone;
 
-/** Hora and kaalam schedule, calculated in the phone's current timezone. */
+/** Hora and kaalam schedule, calculated in the saved location's selected timezone. */
 final class HoraEngine {
     private static final String[] PLANETS = {"Saturn", "Jupiter", "Mars", "Sun", "Venus", "Mercury", "Moon"};
     private static final int[] RAHU_SLOT = {7, 1, 6, 4, 5, 3, 2};

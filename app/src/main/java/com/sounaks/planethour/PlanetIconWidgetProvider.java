@@ -12,7 +12,8 @@ import java.util.TimeZone;
 public final class PlanetIconWidgetProvider extends AppWidgetProvider {
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { for (int id : ids) updateOne(c, id); }
     static void updateOne(Context c, int id) {
-        HourSegment h = HoraEngine.currentHora(LocationStore.load(c), System.currentTimeMillis(), TimeZone.getDefault());
+        TrackerLocation location = LocationStore.load(c);
+        HourSegment h = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_planet_icon);
         int alpha = c.getSharedPreferences("widgets", Context.MODE_PRIVATE).getInt("alpha_" + id, 0);
         v.setInt(R.id.widget_icon_root, "setBackgroundColor", Color.argb(alpha, 42, 36, 31));

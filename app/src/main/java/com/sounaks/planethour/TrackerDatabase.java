@@ -93,9 +93,13 @@ final class TrackerDatabase extends SQLiteOpenHelper {
     }
 
     synchronized int[] totalsForPlanetToday(String planet, long nowMillis) {
+        return totalsForPlanetToday(planet, nowMillis, java.util.TimeZone.getDefault());
+    }
+
+    synchronized int[] totalsForPlanetToday(String planet, long nowMillis, java.util.TimeZone zone) {
         int[] totals = new int[CATEGORIES.length];
         if (planet == null) return totals;
-        java.util.Calendar day = java.util.Calendar.getInstance();
+        java.util.Calendar day = java.util.Calendar.getInstance(zone);
         day.setTimeInMillis(nowMillis);
         day.set(java.util.Calendar.HOUR_OF_DAY, 0);
         day.set(java.util.Calendar.MINUTE, 0);

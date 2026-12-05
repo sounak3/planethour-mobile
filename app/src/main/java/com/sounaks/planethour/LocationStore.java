@@ -8,6 +8,7 @@ final class LocationStore {
     private static final String NAME = "location_name";
     private static final String LATITUDE = "location_latitude";
     private static final String LONGITUDE = "location_longitude";
+    private static final String TIME_ZONE = "location_time_zone";
 
     private LocationStore() {}
 
@@ -17,7 +18,8 @@ final class LocationStore {
         if (name == null) return TrackerLocation.newDelhi();
         return new TrackerLocation(name,
                 Double.longBitsToDouble(prefs.getLong(LATITUDE, Double.doubleToLongBits(28.6))),
-                Double.longBitsToDouble(prefs.getLong(LONGITUDE, Double.doubleToLongBits(77.2))));
+                Double.longBitsToDouble(prefs.getLong(LONGITUDE, Double.doubleToLongBits(77.2))),
+                prefs.getString(TIME_ZONE, java.util.TimeZone.getDefault().getID()));
     }
 
     static void save(Context context, TrackerLocation location) {
@@ -25,6 +27,7 @@ final class LocationStore {
                 .putString(NAME, location.name)
                 .putLong(LATITUDE, Double.doubleToLongBits(location.latitude))
                 .putLong(LONGITUDE, Double.doubleToLongBits(location.longitude))
+                .putString(TIME_ZONE, location.timeZoneId)
                 .apply();
     }
 }

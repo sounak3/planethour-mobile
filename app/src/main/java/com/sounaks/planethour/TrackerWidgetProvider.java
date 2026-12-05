@@ -53,7 +53,7 @@ public final class TrackerWidgetProvider extends AppWidgetProvider {
         int[] totals;
         try {
             HourSegment current = HoraEngine.currentHora(LocationStore.load(context),
-                    System.currentTimeMillis(), TimeZone.getDefault());
+                    System.currentTimeMillis(), LocationStore.load(context).zone());
             totals = db.totalsForPlanetToday(current == null ? null : current.name,
                     System.currentTimeMillis());
         } finally {

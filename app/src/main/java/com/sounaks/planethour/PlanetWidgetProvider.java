@@ -21,7 +21,8 @@ public final class PlanetWidgetProvider extends AppWidgetProvider {
     }
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { for (int id : ids) updateOne(c, id); }
     static void updateOne(Context c, int id) {
-        HourSegment h = HoraEngine.currentHora(LocationStore.load(c), System.currentTimeMillis(), TimeZone.getDefault());
+        TrackerLocation location = LocationStore.load(c);
+        HourSegment h = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_planet_hour);
         int alpha = c.getSharedPreferences("widgets", Context.MODE_PRIVATE).getInt("alpha_" + id, 0);
         v.setInt(R.id.widget_planet_root, "setBackgroundColor", Color.argb(alpha, 42, 36, 31));
@@ -39,8 +40,8 @@ public final class PlanetWidgetProvider extends AppWidgetProvider {
                 v.setTextViewText(R.id.widget_planet_art, "");
             }
             v.setTextViewText(R.id.widget_planet_name, h.name);
-            SimpleDateFormat f = new SimpleDateFormat("hh:mm a", Locale.getDefault()); f.setTimeZone(TimeZone.getDefault());
-            v.setTextViewText(R.id.widget_planet_time, f.format(h.startMillis).toLowerCase(Locale.getDefault()) + " - " + f.format(h.endMillis).toLowerCase(Locale.getDefault()));
+            v.setTextViewText(R.id.widget_planet_time, TimeDisplaySettings.format(c, h.startMillis)
+                    + " - " + TimeDisplaySettings.format(c, h.endMillis));
         }
         v.setOnClickPendingIntent(R.id.widget_planet_root, PendingIntent.getActivity(c, id, new android.content.Intent(c, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         AppWidgetManager.getInstance(c).updateAppWidget(id, v);

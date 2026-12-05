@@ -259,6 +259,7 @@ public final class ScreensaverActivity extends Activity {
         private final Bitmap earthSunWithoutSun;
         private final Bitmap earthMoonWithoutMoon;
         private final Bitmap[] planets = new Bitmap[7];
+        private Bitmap portraitSaturn;
         private final Bitmap[] hinduPlanets = new Bitmap[4];
         private final Star[] milkyStars = new Star[520];
         private final Star[] deepStars = new Star[210];
@@ -344,6 +345,12 @@ public final class ScreensaverActivity extends Activity {
             earthSunWithoutSun = eraseHorizonBody(earthSun);
             earthMoonWithoutMoon = eraseHorizonBody(earthMoon);
             planets[0] = load(activity, "saturn.png");
+            if (planets[0] != null) {
+                android.graphics.Matrix flip = new android.graphics.Matrix();
+                flip.setScale(-1f, 1f);
+                portraitSaturn = Bitmap.createBitmap(planets[0], 0, 0,
+                        planets[0].getWidth(), planets[0].getHeight(), flip, true);
+            }
             planets[1] = load(activity, "jupiter.png");
             planets[2] = load(activity, "mars.png");
             planets[3] = load(activity, "sun.png");
@@ -367,9 +374,9 @@ public final class ScreensaverActivity extends Activity {
                 deepStars[i] = new Star(random.nextFloat(), random.nextFloat(),
                         .3f + random.nextFloat() * .9f, 85 + random.nextInt(166), random.nextInt(3));
             }
-            TimeZone phoneZone = TimeZone.getDefault();
-            timeFormat.setTimeZone(phoneZone);
-            dateFormat.setTimeZone(phoneZone);
+            timeFormat.applyPattern(TimeDisplaySettings.is24Hour(activity) ? "HH:mm" : "hh:mm a");
+            timeFormat.setTimeZone(location.zone());
+            dateFormat.setTimeZone(location.zone());
             updateSchedule();
         }
 
@@ -531,7 +538,7 @@ public final class ScreensaverActivity extends Activity {
 
         private void updateSchedule() {
             long now = System.currentTimeMillis();
-            TimeZone zone = TimeZone.getDefault();
+            TimeZone zone = location.zone();
             try {
                 planetaryDate = HoraEngine.planetaryDateAt(location, now, zone);
                 List<HourSegment> planetaryDay = HoraEngine.forDate(location,
@@ -627,13 +634,8 @@ public final class ScreensaverActivity extends Activity {
                 if (dayImage != null) {
                     dayPlanetTapBounds = new RectF(dayX, dayY, dayX + daySize, dayY + daySize);
                     dayPlanetTapName = dayRuler.name;
-                    if (portrait && "Saturn".equalsIgnoreCase(dayRuler.name)) {
-                        float centerX = dayPlanetTapBounds.centerX();
-                        float centerY = dayPlanetTapBounds.centerY();
-                        canvas.save();
-                        canvas.scale(-1f, 1f, centerX, centerY);
-                        canvas.drawBitmap(dayImage, null, dayPlanetTapBounds, paint);
-                        canvas.restore();
+                    if (portrait && "Saturn".equalsIgnoreCase(dayRuler.name) && portraitSaturn != null) {
+                        canvas.drawBitmap(portraitSaturn, null, dayPlanetTapBounds, paint);
                     } else {
                         canvas.drawBitmap(dayImage, null, dayPlanetTapBounds, paint);
                     }

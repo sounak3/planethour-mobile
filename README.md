@@ -5,7 +5,7 @@ Native Java Android app in the PlanetHour repository, alongside the existing des
 ## Tracker features
 
 - Saved location from the bundled offline city list or manually entered coordinates. Location and tracker data stay in app-private local storage; the app has no network permission and Android backup is disabled.
-- Today view with 12 daytime and 12 nighttime horas based on calculated local sunrise and sunset. Calculations use the phone's current timezone.
+- Today view with 12 daytime and 12 nighttime horas based on calculated local sunrise and sunset. Calculations use the saved place timezone; the Time options menu controls 12/24-hour display.
 - Top-left menu opens a full-screen animated planet screensaver adapted from the original Java ME imagery; tap it to return to the tracker.
 - Day and night Rahu Kaal, Gulika Kaal, Yamaganda, and Ketu Kaal windows. Ketu mirrors Rahu within each span. Night windows use the reverse eighth positions from the corresponding daytime weekday positions.
 - Hora change alerts with sound, vibration, and a notification when the app is not visible. Allow notifications and exact alarms in Android settings/app prompts for the most timely background alerts.

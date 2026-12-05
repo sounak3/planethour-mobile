@@ -15,7 +15,6 @@ import android.os.Looper;
 import android.view.View;
 import android.widget.RemoteViews;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -131,7 +130,8 @@ public final class PlanetHourMonitorService extends Service {
         long now = System.currentTimeMillis();
         try {
             HourSegment currentHora = null;
-            for (HourSegment period : HoraEngine.aroundNow(LocationStore.load(this), now, TimeZone.getDefault())) {
+            TrackerLocation location = LocationStore.load(this);
+            for (HourSegment period : HoraEngine.aroundNow(location, now, location.zone())) {
                 if (now < period.startMillis || now >= period.endMillis) continue;
                 if (!period.special && currentHora == null) currentHora = period;
             }
@@ -165,7 +165,8 @@ public final class PlanetHourMonitorService extends Service {
         long now = System.currentTimeMillis();
         long nextBoundary = now + MAX_REFRESH_DELAY_MILLIS;
         try {
-            for (HourSegment period : HoraEngine.aroundNow(LocationStore.load(this), now, TimeZone.getDefault())) {
+            TrackerLocation location = LocationStore.load(this);
+            for (HourSegment period : HoraEngine.aroundNow(location, now, location.zone())) {
                 if (period.startMillis > now) nextBoundary = Math.min(nextBoundary, period.startMillis);
                 if (period.endMillis > now) nextBoundary = Math.min(nextBoundary, period.endMillis);
             }
@@ -174,9 +175,7 @@ public final class PlanetHourMonitorService extends Service {
     }
 
     private String formatTime(long millis) {
-        SimpleDateFormat format = new SimpleDateFormat("hh:mm a", Locale.getDefault());
-        format.setTimeZone(TimeZone.getDefault());
-        return format.format(millis).toLowerCase(Locale.getDefault());
+        return TimeDisplaySettings.format(this, millis);
     }
 
     private static final class StatusLines {

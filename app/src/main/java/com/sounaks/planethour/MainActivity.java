@@ -85,6 +85,7 @@ public final class MainActivity extends Activity {
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Handler tapHandler = new Handler(Looper.getMainLooper());
     private final Map<String, Integer> stagedTotals = new HashMap<>();
+    private final Map<String, Integer> promptBaseTotals = new HashMap<>();
     private final Map<String, Button> stagedButtons = new HashMap<>();
     private final Map<String, PendingPopupTap> pendingPopupTaps = new HashMap<>();
     private final List<StagedEvent> stagedEvents = new ArrayList<>();
@@ -149,12 +150,12 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
         location = LocationStore.load(this);
-        selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), TimeZone.getDefault());
+        selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), location.zone());
         loadPlaces();
         installLauncherShortcutIfNeeded();
         planetDisplayMode = ThemeStore.displayMode(this);
         buildScreen();
-        observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
+        observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
         renderHours();
         HoraNotification.createChannel(this);
         handleActivityIntent(getIntent());
@@ -303,8 +304,8 @@ public final class MainActivity extends Activity {
         fixedContent.addView(controls);
         placeButton.setOnClickListener(v -> showLocationOptions());
         dateButton.setOnClickListener(v -> showDatePicker());
-        previousDateButton.setOnClickListener(v -> rollDate(-1));
-        nextDateButton.setOnClickListener(v -> rollDate(1));
+        previousDateButton.setOnClickListener(v -> { systemButtonFeedback(v); rollDate(-1); });
+        nextDateButton.setOnClickListener(v -> { systemButtonFeedback(v); rollDate(1); });
 
         LinearLayout sunTimesRow = new LinearLayout(this);
         sunTimesRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -392,7 +393,8 @@ public final class MainActivity extends Activity {
         menu.getMenu().add(0, 12, 5, "All planet scores");
         android.view.MenuItem zodiacItem = menu.getMenu().add(0, 14, 6, "Zodiac options");
         menu.getMenu().add(0, 13, 7, "Help");
-        menu.getMenu().add(3, 0, 8, "Exit PlanetHour");
+        menu.getMenu().add(0, 15, 8, "Time options");
+        menu.getMenu().add(3, 0, 9, "Exit PlanetHour");
         menu.setOnMenuItemClickListener(item -> {
             if (item == openHereItem) {
                 StartupScreenPreference.select(this, false);
@@ -418,12 +420,44 @@ public final class MainActivity extends Activity {
                 showZodiacMenu();
             } else if ("Help".contentEquals(item.getTitle())) {
                 startActivity(new Intent(this, HelpActivity.class));
+            } else if ("Time options".contentEquals(item.getTitle())) {
+                showTimeOptions();
             } else {
                 startActivity(new Intent(this, ScreensaverActivity.class));
             }
             return true;
         });
         menu.show();
+    }
+
+    private void showTimeOptions() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(4), dp(16), dp(4));
+        TextView zone = text("Time zone (selected place)\n" + TimeDisplaySettings.zoneLabel(this),
+                14, TEXT, false);
+        zone.setPadding(0, dp(6), 0, dp(12));
+        panel.addView(zone, params(-1, -2));
+        android.widget.RadioGroup clocks = new android.widget.RadioGroup(this);
+        android.widget.RadioButton twelve = new android.widget.RadioButton(this);
+        twelve.setText("12-hour clock (am/pm)");
+        twelve.setTextColor(TEXT);
+        android.widget.RadioButton twentyFour = new android.widget.RadioButton(this);
+        twentyFour.setText("24-hour clock");
+        twentyFour.setTextColor(TEXT);
+        clocks.addView(twelve, params(-1, dp(44)));
+        clocks.addView(twentyFour, params(-1, dp(44)));
+        // Radio buttons need stable ids when checked programmatically.
+        twelve.setId(View.generateViewId());
+        twentyFour.setId(View.generateViewId());
+        clocks.check(TimeDisplaySettings.is24Hour(this) ? twentyFour.getId() : twelve.getId());
+        panel.addView(clocks, params(-1, -2));
+        new AlertDialog.Builder(this).setTitle("Time options").setView(panel)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("OK", (dialog, which) -> {
+                    TimeDisplaySettings.set24Hour(this, clocks.getCheckedRadioButtonId() == twentyFour.getId());
+                    renderHours();
+                }).show();
     }
 
     private void showZodiacMenu() {
@@ -558,7 +592,7 @@ public final class MainActivity extends Activity {
         content.removeAllViews();
         placeButton.setText(location.name);
         SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, d MMM yy", Locale.getDefault());
-        dateFormat.setTimeZone(TimeZone.getDefault());
+        dateFormat.setTimeZone(location.zone());
         dateButton.setText(dateFormat.format(selectedDay.getTime()));
         updateCounters();
 
@@ -566,7 +600,7 @@ public final class MainActivity extends Activity {
         try {
             periods = HoraEngine.forDate(location,
                     selectedDay.get(Calendar.YEAR), selectedDay.get(Calendar.MONTH), selectedDay.get(Calendar.DAY_OF_MONTH),
-                    TimeZone.getDefault());
+                    location.zone());
         } catch (RuntimeException error) {
             sunriseLabel.setText("Sunrise  —");
             sunsetLabel.setText("Sunset  —");
@@ -581,7 +615,7 @@ public final class MainActivity extends Activity {
         activeHoraRow = null;
         long now = System.currentTimeMillis();
         HourSegment current = null;
-        Calendar currentPlanetaryDate = HoraEngine.planetaryDateAt(location, now, TimeZone.getDefault());
+        Calendar currentPlanetaryDate = HoraEngine.planetaryDateAt(location, now, location.zone());
         boolean selectedToday = sameCalendarDate(selectedDay, currentPlanetaryDate);
         for (HourSegment period : periods) {
             if (!period.special && period.daytime) {
@@ -591,7 +625,7 @@ public final class MainActivity extends Activity {
                 nextSunriseMillis = Math.max(nextSunriseMillis, period.endMillis);
             }
         }
-        if (selectedToday) current = HoraEngine.currentHora(location, now, TimeZone.getDefault());
+        if (selectedToday) current = HoraEngine.currentHora(location, now, location.zone());
 
         sunriseLabel.setText(firstDay == null ? "Sunrise  —" : "Sunrise  " + formatTime(firstDay.startMillis));
         sunsetLabel.setText(lastDay == null ? "Sunset  —" : "Sunset  " + formatTime(lastDay.endMillis));
@@ -731,7 +765,7 @@ public final class MainActivity extends Activity {
             PlanetInfoDialog.show(this, "About " + segment.name, segment.name);
             return;
         }
-        HourSegment current = HoraEngine.currentHora(location, now, TimeZone.getDefault());
+        HourSegment current = HoraEngine.currentHora(location, now, location.zone());
         String title = current != null && samePeriod(current, segment)
                 ? "How's the current hour going?"
                 : "How was the time from " + formatTime(segment.startMillis) + " to "
@@ -899,9 +933,9 @@ public final class MainActivity extends Activity {
         location = saved;
         LocationStore.save(this, location);
         if (showingCurrentPlanetaryDay) {
-            selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), TimeZone.getDefault());
+            selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), location.zone());
         }
-        observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
+        observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
         HoraAlarmScheduler.scheduleNext(this);
         renderHours();
     }
@@ -929,9 +963,9 @@ public final class MainActivity extends Activity {
                 location = saved;
                 LocationStore.save(this, location);
                 if (showingCurrentPlanetaryDay) {
-                    selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), TimeZone.getDefault());
+                    selectedDay = HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), location.zone());
                 }
-                observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
+                observedHora = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
                 HoraAlarmScheduler.scheduleNext(this);
                 dialog.dismiss();
                 renderHours();
@@ -948,7 +982,7 @@ public final class MainActivity extends Activity {
             selectedDay.set(year, month, dayOfMonth, 12, 0, 0);
             selectedDay.set(Calendar.MILLISECOND, 0);
             showingCurrentPlanetaryDay = sameCalendarDate(selectedDay,
-                    HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), TimeZone.getDefault()));
+                    HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), location.zone()));
             renderHours();
         }, selectedDay.get(Calendar.YEAR), selectedDay.get(Calendar.MONTH), selectedDay.get(Calendar.DAY_OF_MONTH));
         dialog.show();
@@ -957,7 +991,7 @@ public final class MainActivity extends Activity {
     private void rollDate(int amount) {
         selectedDay.add(Calendar.DATE, amount);
         Calendar currentPlanetaryDate = HoraEngine.planetaryDateAt(
-                location, System.currentTimeMillis(), TimeZone.getDefault());
+                location, System.currentTimeMillis(), location.zone());
         showingCurrentPlanetaryDay = sameCalendarDate(selectedDay, currentPlanetaryDate);
         renderHours();
     }
@@ -973,7 +1007,7 @@ public final class MainActivity extends Activity {
     private void updateAutomaticPlanetaryDate() {
         if (!showingCurrentPlanetaryDay) return;
         Calendar nowPlanetaryDate = HoraEngine.planetaryDateAt(
-                location, System.currentTimeMillis(), TimeZone.getDefault());
+                location, System.currentTimeMillis(), location.zone());
         if (!sameCalendarDate(selectedDay, nowPlanetaryDate)) {
             selectedDay = nowPlanetaryDate;
             initialSchedulePositioned = false;
@@ -989,7 +1023,7 @@ public final class MainActivity extends Activity {
                 String[] fields = line.split(";", -1);
                 if (fields.length != 7) continue;
                 places.add(new PlaceChoice(fields[1] + ", " + fields[0], fields[2],
-                        fields[4].equalsIgnoreCase("N"), fields[3], fields[5].equalsIgnoreCase("E")));
+                        fields[4].equalsIgnoreCase("N"), fields[3], fields[5].equalsIgnoreCase("E"), fields[6]));
             }
         } catch (Exception e) {
             throw new IllegalStateException("Unable to load the offline city list", e);
@@ -1001,14 +1035,14 @@ public final class MainActivity extends Activity {
         counterRow.removeAllViews();
         TrackerDatabase db = new TrackerDatabase(this);
         int[] totals;
-        HourSegment currentHora = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
+        HourSegment currentHora = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
         if (countersTitle != null) {
             countersTitle.setText(currentHora == null ? "YOUR PLANET HOUR SCORE FOR TODAY"
                     : "YOUR " + currentHora.name.toUpperCase(Locale.ROOT) + " HOUR SCORE FOR TODAY");
         }
         try {
             totals = db.totalsForPlanetToday(currentHora == null ? null : currentHora.name,
-                    System.currentTimeMillis());
+                    System.currentTimeMillis(), location.zone());
         } finally {
             db.close();
         }
@@ -1069,7 +1103,7 @@ public final class MainActivity extends Activity {
 
     private void showPlanetScorePrompt(String planet) {
         long now = System.currentTimeMillis();
-        HourSegment current = HoraEngine.currentHora(location, now, TimeZone.getDefault());
+        HourSegment current = HoraEngine.currentHora(location, now, location.zone());
         HourSegment period = current != null && planet.equalsIgnoreCase(current.name)
                 ? current : new HourSegment(planet, now, now + 1, true, false);
         showHoraPrompt(period, "modify " + planet + " score", false);
@@ -1134,11 +1168,9 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             android.os.PowerManager power = (android.os.PowerManager) getSystemService(POWER_SERVICE);
             if (power != null && !power.isIgnoringBatteryOptimizations(getPackageName())) {
-                Intent settings = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:" + getPackageName()));
+                Intent settings = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
                 try {
-                    startActivityForResult(settings, REQUEST_BATTERY_OPTIMIZATION);
-                    return;
+                    startActivity(settings);
                 } catch (RuntimeException ignored) {}
             }
         }
@@ -1161,7 +1193,7 @@ public final class MainActivity extends Activity {
     }
 
     private void handleForegroundHoraChange() {
-        HourSegment current = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
+        HourSegment current = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
         if (PlanetHourMonitorService.isEnabled(this)
                 && current != null && observedHora != null && current.startMillis != observedHora.startMillis) {
             showHoraPrompt(observedHora);
@@ -1171,12 +1203,13 @@ public final class MainActivity extends Activity {
 
     private void openPromptFromIntent(Intent intent) {
         if (intent != null && HoraAlertReceiver.ACTION_OPEN_PROMPT.equals(intent.getAction())) {
-            showHoraPrompt(HoraAlertReceiver.fromIntent(intent));
+            HourSegment ended = HoraAlertReceiver.fromIntent(intent);
+            showHoraPrompt(ended, "How did the last hour go?", true, null, false);
         }
     }
 
     private void showCurrentHourPrompt() {
-        HourSegment current = HoraEngine.currentHora(location, System.currentTimeMillis(), TimeZone.getDefault());
+        HourSegment current = HoraEngine.currentHora(location, System.currentTimeMillis(), location.zone());
         if (current != null) showHoraPrompt(current, "How's the current hour going?", false, null);
     }
 
@@ -1189,14 +1222,30 @@ public final class MainActivity extends Activity {
     }
 
     private void showHoraPrompt(HourSegment ended, String title, boolean deduplicate, String aboutMessage) {
+        showHoraPrompt(ended, title, deduplicate, aboutMessage, true);
+    }
+
+    private void showHoraPrompt(HourSegment ended, String title, boolean deduplicate,
+                                String aboutMessage, boolean playFeedback) {
         if (deduplicate) {
             if (ended.endMillis == lastPromptedEndMillis) return;
             lastPromptedEndMillis = ended.endMillis;
         }
         if (horaDialog != null && horaDialog.isShowing()) return;
-        if (!resumed) playReminder();
+        if (!resumed && playFeedback) playReminder();
         stagedEvents.clear();
         stagedTotals.clear();
+        promptBaseTotals.clear();
+        TrackerDatabase promptDb = new TrackerDatabase(this);
+        try {
+            int[] existing = promptDb.totalsForPlanetToday(ended == null ? null : ended.name,
+                    System.currentTimeMillis(), location.zone());
+            for (int i = 0; i < TrackerDatabase.CATEGORIES.length; i++) {
+                promptBaseTotals.put(TrackerDatabase.CATEGORIES[i], existing[i]);
+            }
+        } finally {
+            promptDb.close();
+        }
         pendingPopupTaps.clear();
         stagedButtons.clear();
 
@@ -1239,8 +1288,8 @@ public final class MainActivity extends Activity {
             panel.addView(actionRow);
             stagedButtons.put(category, action);
             long eventSeconds = popupEventSeconds(ended.endMillis);
-            minus.setOnClickListener(view -> stage(category, -1, eventSeconds));
-            plus.setOnClickListener(view -> stage(category, 1, eventSeconds));
+            minus.setOnClickListener(view -> { systemButtonFeedback(view); stage(category, -1, eventSeconds); });
+            plus.setOnClickListener(view -> { systemButtonFeedback(view); stage(category, 1, eventSeconds); });
             updateStagedButton(category);
         }
 
@@ -1261,6 +1310,7 @@ public final class MainActivity extends Activity {
             pendingPopupTaps.clear();
             stagedEvents.clear();
             stagedTotals.clear();
+            promptBaseTotals.clear();
             stagedButtons.clear();
             horaDialog = null;
         });
@@ -1303,9 +1353,16 @@ public final class MainActivity extends Activity {
     }
 
     private void stage(String category, int delta, long eventSeconds) {
-        stagedEvents.add(new StagedEvent(category, delta, eventSeconds));
         Integer existing = stagedTotals.get(category);
-        stagedTotals.put(category, (existing == null ? 0 : existing) + delta);
+        int current = existing == null ? 0 : existing;
+        int next = current + delta;
+        if (next == 0) next = delta > 0 ? 1 : -1;
+        int applied = next - current;
+        int unit = applied < 0 ? -1 : 1;
+        for (int i = 0; i < Math.abs(applied); i++) {
+            stagedEvents.add(new StagedEvent(category, unit, eventSeconds));
+        }
+        stagedTotals.put(category, next);
         updateStagedButton(category);
     }
 
@@ -1318,8 +1375,10 @@ public final class MainActivity extends Activity {
         }
         Integer staged = stagedTotals.get(category);
         int value = staged == null ? 0 : staged;
+        Integer base = promptBaseTotals.get(category);
+        int existing = base == null ? 0 : base;
         String suffix = value == 0 ? "" : String.format(Locale.ROOT, "  (%+d staged)", value);
-        button.setText(TrackerDatabase.LABELS[index] + suffix);
+        button.setText(TrackerDatabase.LABELS[index] + ": " + (existing + value) + suffix);
     }
 
     private void savePopupEvents(HourSegment ended) {
@@ -1344,7 +1403,7 @@ public final class MainActivity extends Activity {
         List<HourSegment> result = new ArrayList<>();
         if (regular == null || regular.special || location == null) return result;
         try {
-            for (HourSegment period : HoraEngine.aroundNow(location, regular.startMillis, TimeZone.getDefault())) {
+            for (HourSegment period : HoraEngine.aroundNow(location, regular.startMillis, location.zone())) {
                 if (!period.special || !(period.name.startsWith("Rahu") || period.name.startsWith("Ketu"))) continue;
                 if (period.startMillis < regular.endMillis && period.endMillis > regular.startMillis) result.add(period);
             }
@@ -1370,7 +1429,7 @@ public final class MainActivity extends Activity {
 
     private String formatTime(long time) {
         SimpleDateFormat format = new SimpleDateFormat("hh:mm a", Locale.getDefault());
-        format.setTimeZone(TimeZone.getDefault());
+        format.setTimeZone(TimeDisplaySettings.zone(this));
         return format.format(time);
     }
 
@@ -1387,6 +1446,12 @@ public final class MainActivity extends Activity {
         background.setStroke(dp(1), BORDER);
         button.setBackground(background);
         return button;
+    }
+
+    private void systemButtonFeedback(View view) {
+        view.setSoundEffectsEnabled(true);
+        view.playSoundEffect(android.view.SoundEffectConstants.CLICK);
+        view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
     }
 
     private TextView text(String value, float size, int color, boolean bold) {
@@ -1430,19 +1495,24 @@ public final class MainActivity extends Activity {
         final boolean northSouth;
         final String longitude;
         final boolean eastWest;
+        final String timeZoneOffset;
 
-        PlaceChoice(String label, String latitude, boolean northSouth, String longitude, boolean eastWest) {
+        PlaceChoice(String label, String latitude, boolean northSouth, String longitude, boolean eastWest,
+                    String timeZoneOffset) {
             this.label = label;
             this.latitude = latitude;
             this.northSouth = northSouth;
             this.longitude = longitude;
             this.eastWest = eastWest;
+            this.timeZoneOffset = timeZoneOffset;
         }
 
         TrackerLocation toLocation() {
             return new TrackerLocation(label,
                     TrackerLocation.fromDdm(latitude, northSouth),
-                    TrackerLocation.fromDdm(longitude, eastWest));
+                    TrackerLocation.fromDdm(longitude, eastWest),
+                    "GMT" + (timeZoneOffset.startsWith("+") || timeZoneOffset.startsWith("-")
+                            ? timeZoneOffset : "+" + timeZoneOffset));
         }
 
         @Override public String toString() { return label; }

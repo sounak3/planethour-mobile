@@ -15,18 +15,18 @@ public final class WidgetTapReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         String category = intent == null ? null : intent.getStringExtra(EXTRA_CATEGORY);
-        int delta = intent == null ? 0 : intent.getIntExtra(EXTRA_DELTA, 0);
+        int delta = intent == null ? -1 : intent.getIntExtra(EXTRA_DELTA, -1);
         if (!ACTION_TAP.equals(intent == null ? null : intent.getAction())
                 || !TrackerDatabase.isCategory(category) || (delta != 1 && delta != -1)) return;
 
         long now = System.currentTimeMillis();
         TrackerLocation location = LocationStore.load(context);
-        HourSegment hora = HoraEngine.currentHora(location, now, TimeZone.getDefault());
+        HourSegment hora = HoraEngine.currentHora(location, now, location.zone());
         if (hora == null) return;
         TrackerDatabase db = new TrackerDatabase(context);
         try {
             db.append(category, delta, TrackerDatabase.SOURCE_WIDGET, hora, now / 1000L);
-            for (HourSegment period : HoraEngine.aroundNow(location, now, TimeZone.getDefault())) {
+            for (HourSegment period : HoraEngine.aroundNow(location, now, location.zone())) {
                 if (period.special && (period.name.startsWith("Rahu") || period.name.startsWith("Ketu"))
                         && now >= period.startMillis && now < period.endMillis) {
                     db.append(category, delta, TrackerDatabase.SOURCE_WIDGET, period, now / 1000L);

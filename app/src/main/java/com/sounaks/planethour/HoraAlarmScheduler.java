@@ -21,7 +21,7 @@ final class HoraAlarmScheduler {
         TrackerLocation location = LocationStore.load(context);
         long now = System.currentTimeMillis();
         HourSegment active = null;
-        for (HourSegment segment : HoraEngine.aroundNow(location, now, TimeZone.getDefault())) {
+        for (HourSegment segment : HoraEngine.aroundNow(location, now, location.zone())) {
             if (!segment.special && now >= segment.startMillis && now < segment.endMillis) {
                 active = segment;
                 break;

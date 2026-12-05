@@ -1,12 +1,19 @@
 package com.sounaks.planethour;
 
-/** A saved location for solar calculations. Times are always interpreted in the phone's zone. */
+import java.util.TimeZone;
+
+/** A saved location for solar calculations, including its selected display/calculation zone. */
 final class TrackerLocation {
     final String name;
     final double latitude;
     final double longitude;
+    final String timeZoneId;
 
     TrackerLocation(String name, double latitude, double longitude) {
+        this(name, latitude, longitude, TimeZone.getDefault().getID());
+    }
+
+    TrackerLocation(String name, double latitude, double longitude, String timeZoneId) {
         if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("Enter a location name");
         if (!Double.isFinite(latitude) || latitude < -90 || latitude > 90) {
             throw new IllegalArgumentException("Latitude must be between -90 and 90");
@@ -17,11 +24,15 @@ final class TrackerLocation {
         this.name = name.trim();
         this.latitude = latitude;
         this.longitude = longitude;
+        this.timeZoneId = timeZoneId == null || timeZoneId.trim().isEmpty()
+                ? TimeZone.getDefault().getID() : timeZoneId.trim();
     }
 
     static TrackerLocation newDelhi() {
-        return new TrackerLocation("New Delhi, India", 28.6, 77.2);
+        return new TrackerLocation("New Delhi, India", 28.6, 77.2, "Asia/Kolkata");
     }
+
+    TimeZone zone() { return TimeZone.getTimeZone(timeZoneId); }
 
     static String toDdm(double value) {
         int degrees = (int) Math.floor(Math.abs(value));

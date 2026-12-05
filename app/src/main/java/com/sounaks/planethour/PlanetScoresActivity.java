@@ -39,7 +39,9 @@ public final class PlanetScoresActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        dateFormat.setTimeZone(TimeZone.getDefault());
+        customFrom.setTimeZone(TimeDisplaySettings.zone(this));
+        customTo.setTimeZone(TimeDisplaySettings.zone(this));
+        dateFormat.setTimeZone(TimeDisplaySettings.zone(this));
         getWindow().setStatusBarColor(ThemeStore.background(this));
         getWindow().setNavigationBarColor(ThemeStore.background(this));
         buildScreen();
@@ -212,7 +214,7 @@ public final class PlanetScoresActivity extends Activity {
 
 
     private long[] selectedRange() {
-        Calendar start = Calendar.getInstance();
+        Calendar start = Calendar.getInstance(TimeDisplaySettings.zone(this));
         Calendar end = (Calendar) start.clone();
         int choice = filter == null ? 0 : filter.getSelectedItemPosition();
         if (choice == 1) start.add(Calendar.DATE, -1);
@@ -261,7 +263,7 @@ public final class PlanetScoresActivity extends Activity {
     }
 
     private void setCustomRangeForChoice(int choice) {
-        Calendar start = Calendar.getInstance();
+        Calendar start = Calendar.getInstance(TimeDisplaySettings.zone(this));
         if (choice == 1) start.add(Calendar.DATE, -1);
         else if (choice == 2) start.add(Calendar.DATE, -2);
         else if (choice == 3) start.add(Calendar.DATE, -6);
