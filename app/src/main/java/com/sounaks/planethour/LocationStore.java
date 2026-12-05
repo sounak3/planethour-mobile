@@ -16,10 +16,14 @@ final class LocationStore {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String name = prefs.getString(NAME, null);
         if (name == null) return TrackerLocation.newDelhi();
-        return new TrackerLocation(name,
-                Double.longBitsToDouble(prefs.getLong(LATITUDE, Double.doubleToLongBits(28.6))),
-                Double.longBitsToDouble(prefs.getLong(LONGITUDE, Double.doubleToLongBits(77.2))),
-                prefs.getString(TIME_ZONE, java.util.TimeZone.getDefault().getID()));
+        double latitude = Double.longBitsToDouble(
+                prefs.getLong(LATITUDE, Double.doubleToLongBits(28.6)));
+        double longitude = Double.longBitsToDouble(
+                prefs.getLong(LONGITUDE, Double.doubleToLongBits(77.2)));
+        String savedZone = prefs.getString(TIME_ZONE, null);
+        return savedZone == null
+                ? new TrackerLocation(name, latitude, longitude)
+                : new TrackerLocation(name, latitude, longitude, savedZone);
     }
 
     static void save(Context context, TrackerLocation location) {
