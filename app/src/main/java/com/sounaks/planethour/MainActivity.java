@@ -379,7 +379,8 @@ public final class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(8), dp(8), dp(8), dp(8));
-        panel.setBackgroundColor(SURFACE);
+        // Keep the hamburger popup on the platform's default light menu surface.
+        panel.setBackgroundColor(Color.WHITE);
         AlertDialog[] holder = new AlertDialog[1];
         addMenuRow(panel, "Screensaver mode", false, false, () -> startActivity(new Intent(this, ScreensaverActivity.class)), holder);
         addMenuRow(panel, "Start in this screen", !StartupScreenPreference.isScreensaver(this), true, () -> {
@@ -404,7 +405,7 @@ public final class MainActivity extends Activity {
         addMenuRow(panel, "Score Options", false, false, this::showScoreOptions, holder);
         addMenuRow(panel, "Exit PlanetHour", false, false, this::finishAffinity, holder);
         holder[0] = new AlertDialog.Builder(this).setView(panel).create();
-        showThemedDialog(holder[0]);
+        holder[0].show();
     }
 
     private void addMenuRow(LinearLayout panel, String label, boolean checked, boolean checkable,
@@ -412,13 +413,15 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), 0, dp(4), 0);
-        TextView title = text(label, 16, TEXT, false);
+        TextView title = text(label, 16, Color.BLACK, false);
         row.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
         if (checkable) {
             android.widget.CheckBox check = new android.widget.CheckBox(this);
             check.setChecked(checked);
             check.setClickable(false);
-            check.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            check.setButtonTintList(new android.content.res.ColorStateList(
+                    new int[][]{{android.R.attr.state_checked}, {}},
+                    new int[]{ACCENT, BORDER}));
             row.addView(check, params(dp(48), dp(52)));
         }
         row.setOnClickListener(view -> {
