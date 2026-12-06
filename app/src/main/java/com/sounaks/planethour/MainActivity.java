@@ -437,6 +437,7 @@ public final class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(16), dp(4), dp(16), dp(4));
+        panel.setBackgroundColor(SURFACE);
         android.widget.RadioGroup clocks = new android.widget.RadioGroup(this);
         android.widget.RadioButton twelve = new android.widget.RadioButton(this);
         twelve.setText("12-hour clock (am/pm)");
@@ -451,18 +452,21 @@ public final class MainActivity extends Activity {
         twentyFour.setId(View.generateViewId());
         clocks.check(TimeDisplaySettings.is24Hour(this) ? twentyFour.getId() : twelve.getId());
         panel.addView(clocks, params(-1, -2));
-        new AlertDialog.Builder(this).setTitle("Time options").setView(panel)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Time options").setView(panel)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("OK", (dialog, which) -> {
+                .setPositiveButton("OK", (ignored, which) -> {
                     TimeDisplaySettings.set24Hour(this, clocks.getCheckedRadioButtonId() == twentyFour.getId());
                     renderHours();
-                }).show();
+                }).create();
+        dialog.show();
+        dialog.getWindow().setBackgroundDrawable(panelBackgroundDrawable(SURFACE, BORDER));
     }
 
     private void showScoreOptions() {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(16), dp(4), dp(16), dp(4));
+        panel.setBackgroundColor(SURFACE);
 
         TextView defaultTitle = text("Auto fill default planet feedback", 14, TEXT, true);
         defaultTitle.setPadding(0, dp(4), 0, dp(2));
@@ -500,14 +504,16 @@ public final class MainActivity extends Activity {
         noZero.setTextColor(TEXT);
         noZero.setChecked(ScoreSettings.disallowZero(this));
         panel.addView(noZero, params(-1, dp(48)));
-        new AlertDialog.Builder(this).setTitle("Score Options").setView(panel)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Score Options").setView(panel)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("OK", (dialog, which) -> {
+                .setPositiveButton("OK", (ignored, which) -> {
                     int defaultDelta = defaultGroup.getCheckedRadioButtonId() == positive.getId() ? 1 : -1;
                     int maxChange = maxGroup.getCheckedRadioButtonId() == two.getId() ? 2
                             : maxGroup.getCheckedRadioButtonId() == three.getId() ? 3 : 1;
                     ScoreSettings.save(this, defaultDelta, maxChange, noZero.isChecked());
-                }).show();
+                }).create();
+        dialog.show();
+        dialog.getWindow().setBackgroundDrawable(panelBackgroundDrawable(SURFACE, BORDER));
     }
 
     private android.widget.RadioButton scoreRadio(String label) {
@@ -1466,7 +1472,7 @@ public final class MainActivity extends Activity {
         Integer base = promptBaseTotals.get(category);
         int existing = base == null ? 0 : base;
         String suffix = value == 0 ? "" : String.format(Locale.ROOT, "  (%+d staged)", value);
-        button.setText(TrackerDatabase.LABELS[index] + ": " + (existing + value) + suffix);
+        button.setText(TrackerDatabase.LABELS[index] + ": " + existing + suffix);
     }
 
     private void savePopupEvents(HourSegment ended) {
