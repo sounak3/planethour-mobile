@@ -8,10 +8,11 @@ final class PlanetInfoDialog {
     private PlanetInfoDialog() {}
 
     static void show(Context context, String title, String name) {
-        new AlertDialog.Builder(context).setTitle(title)
+        AlertDialog dialog = new AlertDialog.Builder(context).setTitle(title)
                 .setMessage(description(name))
                 .setPositiveButton("Close", null)
-                .show();
+                .create();
+        DialogTheme.show(context, dialog);
     }
 
     static String description(String name) {

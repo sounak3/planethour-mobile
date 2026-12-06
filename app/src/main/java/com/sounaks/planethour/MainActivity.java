@@ -458,8 +458,7 @@ public final class MainActivity extends Activity {
                     TimeDisplaySettings.set24Hour(this, clocks.getCheckedRadioButtonId() == twentyFour.getId());
                     renderHours();
                 }).create();
-        dialog.show();
-        dialog.getWindow().setBackgroundDrawable(panelBackgroundDrawable(SURFACE, BORDER));
+        showThemedDialog(dialog);
     }
 
     private void showScoreOptions() {
@@ -512,8 +511,7 @@ public final class MainActivity extends Activity {
                             : maxGroup.getCheckedRadioButtonId() == three.getId() ? 3 : 1;
                     ScoreSettings.save(this, defaultDelta, maxChange, noZero.isChecked());
                 }).create();
-        dialog.show();
-        dialog.getWindow().setBackgroundDrawable(panelBackgroundDrawable(SURFACE, BORDER));
+        showThemedDialog(dialog);
     }
 
     private android.widget.RadioButton scoreRadio(String label) {
@@ -555,13 +553,14 @@ public final class MainActivity extends Activity {
         spinner.setPopupBackgroundDrawable(panelBackgroundDrawable(SURFACE, BORDER));
         spinner.setSelection(ZodiacSettings.ayanamsa(this));
         panel.addView(spinner, params(-1, dp(48)));
-        new AlertDialog.Builder(this).setTitle("Zodiac options").setView(panel)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Zodiac options").setView(panel)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("OK", (d, w) -> {
                     ZodiacSettings.setEnabled(this, enabled.isChecked());
                     ZodiacSettings.setAyanamsa(this, spinner.getSelectedItemPosition());
                     renderHours();
-                }).show();
+                }).create();
+        showThemedDialog(dialog);
     }
 
     private GradientDrawable panelBackgroundDrawable(int fill, int stroke) {
@@ -570,6 +569,11 @@ public final class MainActivity extends Activity {
         drawable.setCornerRadius(dp(4));
         drawable.setStroke(dp(1), stroke);
         return drawable;
+    }
+
+    /** Applies the current palette to every standard dialog surface, title, and action button. */
+    private void showThemedDialog(AlertDialog dialog) {
+        DialogTheme.show(this, dialog);
     }
 
     private void installLauncherShortcutIfNeeded() {
@@ -635,13 +639,14 @@ public final class MainActivity extends Activity {
                 for (int j = 0; j < modeViews.length; j++) modeViews[j].setText(modes[j] + (values[j].equals(pendingMode[0]) ? "  ✓" : ""));
             });
         }
-        new AlertDialog.Builder(this).setTitle("Themes").setView(panel)
+        AlertDialog themeDialog = new AlertDialog.Builder(this).setTitle("Themes").setView(panel)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("OK", (dialog, which) -> {
+                .setPositiveButton("OK", (ignored, which) -> {
                     ThemeStore.select(this, pendingTheme[0]);
                     ThemeStore.setDisplayMode(this, pendingMode[0]);
                     recreate();
-                }).show();
+                }).create();
+        showThemedDialog(themeDialog);
     }
 
     private int contrastColor(int color) {
@@ -839,11 +844,12 @@ public final class MainActivity extends Activity {
     }
 
     private void showLocationOptions() {
-        new AlertDialog.Builder(this).setTitle("Location")
-                .setItems(new String[]{"Search by place name", "Enter coordinates"}, (dialog, which) -> {
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Location")
+                .setItems(new String[]{"Search by place name", "Enter coordinates"}, (ignored, which) -> {
                     if (which == 0) showPlacePicker();
                     else showCoordinateEntry();
-                }).setNegativeButton("Cancel", null).show();
+                }).setNegativeButton("Cancel", null).create();
+        showThemedDialog(dialog);
     }
 
     private void showPlacePicker() {
@@ -909,7 +915,7 @@ public final class MainActivity extends Activity {
             saveLocation(adapter.getItem(position).location);
             dialog.dismiss();
         });
-        dialog.show();
+        showThemedDialog(dialog);
         refreshResults.run();
     }
 
@@ -1027,12 +1033,13 @@ public final class MainActivity extends Activity {
         hint.setPadding(0, 0, 0, dp(8));
         panel.addView(hint, params(-1, -2));
         panel.addView(spinner, params(-1, dp(52)));
-        new AlertDialog.Builder(this).setTitle("Location timezone")
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Location timezone")
                 .setView(panel).setNegativeButton("Cancel", null)
-                .setPositiveButton("Use timezone", (dialog, which) -> {
+                .setPositiveButton("Use timezone", (ignored, which) -> {
                     String zoneId = (String) spinner.getSelectedItem();
                     saveLocation(new TrackerLocation(pending.name, pending.latitude, pending.longitude, zoneId));
-                }).show();
+                }).create();
+        showThemedDialog(dialog);
     }
 
     private void showCoordinateEntry() {
@@ -1062,7 +1069,7 @@ public final class MainActivity extends Activity {
                         Toast.LENGTH_LONG).show();
             }
         }));
-        dialog.show();
+        showThemedDialog(dialog);
     }
 
     private void showDatePicker() {
@@ -1073,7 +1080,7 @@ public final class MainActivity extends Activity {
                     HoraEngine.planetaryDateAt(location, System.currentTimeMillis(), location.zone()));
             renderHours();
         }, selectedDay.get(Calendar.YEAR), selectedDay.get(Calendar.MONTH), selectedDay.get(Calendar.DAY_OF_MONTH));
-        dialog.show();
+        showThemedDialog(dialog);
     }
 
     private void rollDate(int amount) {
@@ -1186,7 +1193,7 @@ public final class MainActivity extends Activity {
                     updateCounters();
                     TrackerWidgetProvider.updateAll(this);
                 }).setPositiveButton("Ok", null).create();
-        dialog.show();
+        showThemedDialog(dialog);
     }
 
     private void showPlanetScorePrompt(String planet) {
@@ -1224,7 +1231,7 @@ public final class MainActivity extends Activity {
                 })
                 .setCancelable(false)
                 .create();
-        dialog.show();
+        showThemedDialog(dialog);
     }
 
     private void requestNotificationAccess() {
@@ -1405,7 +1412,7 @@ public final class MainActivity extends Activity {
             stagedButtons.clear();
             horaDialog = null;
         });
-        dialog.show();
+        showThemedDialog(dialog);
     }
 
     private void handlePopupTap(String category, long horaEndMillis) {
