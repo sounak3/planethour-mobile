@@ -380,7 +380,7 @@ public final class MainActivity extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(8), dp(8), dp(8), dp(8));
         // Keep the hamburger popup on the platform's default light menu surface.
-        panel.setBackgroundColor(Color.WHITE);
+        panel.setBackgroundColor(ThemeStore.popupBackground(this));
         AlertDialog[] holder = new AlertDialog[1];
         addMenuRow(panel, "Screensaver mode", false, false, () -> startActivity(new Intent(this, ScreensaverActivity.class)), holder);
         addMenuRow(panel, "Start in this screen", !StartupScreenPreference.isScreensaver(this), true, () -> {
@@ -413,7 +413,7 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), 0, dp(4), 0);
-        TextView title = text(label, 16, Color.BLACK, false);
+        TextView title = text(label, 16, ThemeStore.popupText(this), false);
         row.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
         if (checkable) {
             android.widget.CheckBox check = new android.widget.CheckBox(this);

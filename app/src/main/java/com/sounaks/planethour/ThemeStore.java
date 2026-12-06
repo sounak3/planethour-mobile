@@ -24,6 +24,9 @@ final class ThemeStore {
     static int accent(Context c) { return PALETTES[selected(c)][4]; }
     static int border(Context c) { return PALETTES[selected(c)][5]; }
     static int selectedRow(Context c) { return PALETTES[selected(c)][6]; }
+    /** The hamburger uses the platform popup palette; keep it centralized as well. */
+    static int popupBackground(Context c) { return c.getResources().getColor(android.R.color.background_light); }
+    static int popupText(Context c) { return c.getResources().getColor(android.R.color.primary_text_light); }
     static int backgroundFor(Context c, int theme) { return PALETTES[Math.max(0, Math.min(NAMES.length - 1, theme))][0]; }
     static int borderFor(Context c, int theme) { return PALETTES[Math.max(0, Math.min(NAMES.length - 1, theme))][5]; }
     static String displayMode(Context c) { return c.getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("planet_display_mode", "icons"); }
