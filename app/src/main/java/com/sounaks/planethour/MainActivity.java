@@ -858,8 +858,16 @@ public final class MainActivity extends Activity {
         List<PlaceSearchResult> results = new ArrayList<>();
         List<PlaceSearchResult> onlineResults = new ArrayList<>();
         String[] onlineQuery = {""};
-        ArrayAdapter<PlaceSearchResult> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, results);
+        ArrayAdapter<PlaceSearchResult> adapter = new ArrayAdapter<PlaceSearchResult>(this,
+                android.R.layout.simple_list_item_1, results) {
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                TextView view = (TextView) super.getView(position, convertView, parent);
+                view.setTextColor(TEXT);
+                view.setBackgroundColor(SURFACE);
+                view.setPadding(dp(16), dp(10), dp(16), dp(10));
+                return view;
+            }
+        };
         ListView list = new ListView(this);
         list.setAdapter(adapter);
         TextView status = text("Type a name to search saved offline cities, or search online for more places.",
@@ -1019,7 +1027,22 @@ public final class MainActivity extends Activity {
         java.util.Arrays.sort(zones);
         android.widget.Spinner spinner = new android.widget.Spinner(this);
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_spinner_dropdown_item, zones);
+                android.R.layout.simple_spinner_dropdown_item, zones) {
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                TextView view = (TextView) super.getView(position, convertView, parent);
+                view.setTextColor(TEXT);
+                view.setBackgroundColor(SURFACE);
+                view.setPadding(dp(10), dp(6), dp(10), dp(6));
+                return view;
+            }
+            @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {
+                TextView view = (TextView) super.getDropDownView(position, convertView, parent);
+                view.setTextColor(TEXT);
+                view.setBackgroundColor(SURFACE);
+                view.setPadding(dp(10), dp(10), dp(10), dp(10));
+                return view;
+            }
+        };
         spinner.setAdapter(adapter);
         String currentId = pending.timeZoneId;
         int selected = java.util.Arrays.binarySearch(zones, currentId);
