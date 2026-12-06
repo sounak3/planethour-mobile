@@ -376,61 +376,56 @@ public final class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 10, 0, "Screensaver mode");
-        android.view.MenuItem openHereItem = menu.getMenu().add(1, 0, 1, "Start in this screen");
-        menu.getMenu().setGroupCheckable(1, true, false);
-        openHereItem.setCheckable(true);
-        openHereItem.setChecked(!StartupScreenPreference.isScreensaver(this));
-        android.view.MenuItem alertsItem = menu.getMenu().add(2, 0, 2, "PlanetHour alerts");
-        menu.getMenu().setGroupCheckable(2, true, false);
-        alertsItem.setCheckable(true);
-        alertsItem.setChecked(PlanetHourMonitorService.isEnabled(this));
-        android.view.MenuItem statusItem = menu.getMenu().add(2, 1, 3, "Show hora in status bar");
-        statusItem.setCheckable(true);
-        statusItem.setChecked(StatusBarPreference.isEnabled(this));
-        menu.getMenu().add(0, 11, 4, "Themes");
-        menu.getMenu().add(0, 12, 5, "All planet scores");
-        android.view.MenuItem zodiacItem = menu.getMenu().add(0, 14, 6, "Zodiac options");
-        menu.getMenu().add(0, 13, 7, "Help");
-        menu.getMenu().add(0, 15, 8, "Time options");
-        menu.getMenu().add(0, 16, 9, "Score Options");
-        menu.getMenu().add(3, 0, 10, "Exit PlanetHour");
-        menu.setOnMenuItemClickListener(item -> {
-            if (item == openHereItem) {
-                StartupScreenPreference.select(this, false);
-                Toast.makeText(this, "PlanetHour will open in the main list", Toast.LENGTH_SHORT).show();
-            } else if (item == alertsItem) {
-                if (PlanetHourMonitorService.isEnabled(this)) {
-                    PlanetHourMonitorService.stop(this);
-                    Toast.makeText(this, "PlanetHour alerts disabled", Toast.LENGTH_SHORT).show();
-                } else {
-                    enableAlerts();
-                }
-            } else if (item == statusItem) {
-                StatusBarPreference.setEnabled(this, !StatusBarPreference.isEnabled(this));
-                Toast.makeText(this, StatusBarPreference.isEnabled(this)
-                        ? "Status-bar hora enabled" : "Status-bar hora disabled", Toast.LENGTH_SHORT).show();
-            } else if ("Exit PlanetHour".contentEquals(item.getTitle())) {
-                finishAffinity();
-            } else if ("Themes".contentEquals(item.getTitle())) {
-                showThemeMenu();
-            } else if ("All planet scores".contentEquals(item.getTitle())) {
-                startActivity(new Intent(this, PlanetScoresActivity.class));
-            } else if (item == zodiacItem) {
-                showZodiacMenu();
-            } else if ("Help".contentEquals(item.getTitle())) {
-                startActivity(new Intent(this, HelpActivity.class));
-            } else if ("Time options".contentEquals(item.getTitle())) {
-                showTimeOptions();
-            } else if ("Score Options".contentEquals(item.getTitle())) {
-                showScoreOptions();
-            } else {
-                startActivity(new Intent(this, ScreensaverActivity.class));
-            }
-            return true;
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(8), dp(8), dp(8), dp(8));
+        panel.setBackgroundColor(SURFACE);
+        AlertDialog[] holder = new AlertDialog[1];
+        addMenuRow(panel, "Screensaver mode", false, false, () -> startActivity(new Intent(this, ScreensaverActivity.class)), holder);
+        addMenuRow(panel, "Start in this screen", !StartupScreenPreference.isScreensaver(this), true, () -> {
+            StartupScreenPreference.select(this, false);
+            Toast.makeText(this, "PlanetHour will open in the main list", Toast.LENGTH_SHORT).show();
+        }, holder);
+        addMenuRow(panel, "PlanetHour alerts", PlanetHourMonitorService.isEnabled(this), true, () -> {
+            if (PlanetHourMonitorService.isEnabled(this)) {
+                PlanetHourMonitorService.stop(this);
+                Toast.makeText(this, "PlanetHour alerts disabled", Toast.LENGTH_SHORT).show();
+            } else enableAlerts();
+        }, holder);
+        addMenuRow(panel, "Show hora in status bar", StatusBarPreference.isEnabled(this), true, () -> {
+            StatusBarPreference.setEnabled(this, !StatusBarPreference.isEnabled(this));
+            Toast.makeText(this, StatusBarPreference.isEnabled(this) ? "Status-bar hora enabled" : "Status-bar hora disabled", Toast.LENGTH_SHORT).show();
+        }, holder);
+        addMenuRow(panel, "Themes", false, false, this::showThemeMenu, holder);
+        addMenuRow(panel, "All planet scores", false, false, () -> startActivity(new Intent(this, PlanetScoresActivity.class)), holder);
+        addMenuRow(panel, "Zodiac options", false, false, this::showZodiacMenu, holder);
+        addMenuRow(panel, "Help", false, false, () -> startActivity(new Intent(this, HelpActivity.class)), holder);
+        addMenuRow(panel, "Time options", false, false, this::showTimeOptions, holder);
+        addMenuRow(panel, "Score Options", false, false, this::showScoreOptions, holder);
+        addMenuRow(panel, "Exit PlanetHour", false, false, this::finishAffinity, holder);
+        holder[0] = new AlertDialog.Builder(this).setView(panel).create();
+        showThemedDialog(holder[0]);
+    }
+
+    private void addMenuRow(LinearLayout panel, String label, boolean checked, boolean checkable,
+                            Runnable action, AlertDialog[] holder) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), 0, dp(4), 0);
+        TextView title = text(label, 16, TEXT, false);
+        row.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
+        if (checkable) {
+            android.widget.CheckBox check = new android.widget.CheckBox(this);
+            check.setChecked(checked);
+            check.setClickable(false);
+            check.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            row.addView(check, params(dp(48), dp(52)));
+        }
+        row.setOnClickListener(view -> {
+            action.run();
+            if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
         });
-        menu.show();
+        panel.addView(row, params(-1, dp(52)));
     }
 
     private void showTimeOptions() {
