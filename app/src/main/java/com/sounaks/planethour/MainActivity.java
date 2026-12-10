@@ -1104,6 +1104,7 @@ public final class MainActivity extends Activity {
             renderHours();
         }, selectedDay.get(Calendar.YEAR), selectedDay.get(Calendar.MONTH), selectedDay.get(Calendar.DAY_OF_MONTH));
         showThemedDialog(dialog);
+        DialogTheme.highlightDateNumber(dialog, this, selectedDay.get(Calendar.DAY_OF_MONTH));
     }
 
     private void rollDate(int amount) {

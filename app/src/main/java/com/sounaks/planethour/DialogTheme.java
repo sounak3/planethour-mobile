@@ -46,6 +46,34 @@ final class DialogTheme {
         }
     }
 
+    /** Recolors the currently visible calendar day because framework DatePicker does not expose its accent. */
+    static void highlightDateNumber(AlertDialog dialog, Context context, int dayOfMonth) {
+        View decor = dialog.getWindow() == null ? null : dialog.getWindow().getDecorView();
+        if (decor == null) return;
+        Runnable apply = () -> highlightDateNumber(decor, context, dayOfMonth);
+        apply.run();
+        decor.postDelayed(apply, 80L);
+        decor.postDelayed(apply, 260L);
+    }
+
+    private static void highlightDateNumber(View view, Context context, int dayOfMonth) {
+        if (view instanceof TextView) {
+            TextView label = (TextView) view;
+            String value = label.getText() == null ? "" : label.getText().toString().trim();
+            if (value.equals(Integer.toString(dayOfMonth))) {
+                int accent = ThemeStore.accent(context);
+                label.setTextColor(contrast(accent));
+                label.setBackground(background(context, accent, accent));
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                highlightDateNumber(group.getChildAt(i), context, dayOfMonth);
+            }
+        }
+    }
+
     private static void styleDatePickerParts(AlertDialog dialog, Context context, View decor) {
         if (decor == null) return;
         int accent = ThemeStore.accent(context);
