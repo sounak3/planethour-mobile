@@ -414,6 +414,7 @@ public final class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), 0, dp(4), 0);
         TextView title = text(label, 16, ThemeStore.popupText(this), false);
+        title.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
         if (checkable) {
             android.widget.CheckBox check = new android.widget.CheckBox(this);
@@ -1042,6 +1043,7 @@ public final class MainActivity extends Activity {
             }
         };
         spinner.setAdapter(adapter);
+        spinner.setBackground(panelBackgroundDrawable(SURFACE, BORDER));
         String currentId = pending.timeZoneId;
         int selected = java.util.Arrays.binarySearch(zones, currentId);
         spinner.setSelection(selected >= 0 ? selected : Math.max(0, java.util.Arrays.binarySearch(zones,
@@ -1550,9 +1552,7 @@ public final class MainActivity extends Activity {
     }
 
     private String formatTime(long time) {
-        SimpleDateFormat format = new SimpleDateFormat("hh:mm a", Locale.getDefault());
-        format.setTimeZone(TimeDisplaySettings.zone(this));
-        return format.format(time);
+        return TimeDisplaySettings.format(this, time);
     }
 
     private Button button(String label) {

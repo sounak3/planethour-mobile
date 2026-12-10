@@ -50,7 +50,7 @@ final class DialogTheme {
         if (decor == null) return;
         int accent = ThemeStore.accent(context);
         int text = ThemeStore.text(context);
-        int headerId = context.getResources().getIdentifier("date_picker_header", "id", "android");
+        int headerId = resourceId(context, "date_picker_header");
         if (headerId != 0) {
             View header = dialog.findViewById(headerId);
             if (header != null) {
@@ -81,6 +81,11 @@ final class DialogTheme {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) tintSelectedDays(group.getChildAt(i), context, accent, text);
         }
+    }
+
+    private static int resourceId(Context context, String name) {
+        int id = context.getResources().getIdentifier(name, "id", "android");
+        return id != 0 ? id : context.getResources().getIdentifier(name, "id", context.getPackageName());
     }
 
     private static int contrast(int color) {
