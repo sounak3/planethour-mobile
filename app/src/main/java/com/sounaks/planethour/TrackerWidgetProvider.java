@@ -52,10 +52,11 @@ public final class TrackerWidgetProvider extends AppWidgetProvider {
         TrackerDatabase db = new TrackerDatabase(context);
         int[] totals;
         try {
-            HourSegment current = HoraEngine.currentHora(LocationStore.load(context),
-                    System.currentTimeMillis(), LocationStore.load(context).zone());
-            totals = db.totalsForPlanetToday(current == null ? null : current.name,
-                    System.currentTimeMillis());
+            TrackerLocation location = LocationStore.load(context);
+            HourSegment current = HoraEngine.currentHora(location,
+                    System.currentTimeMillis(), location.zone());
+            totals = db.totalsForPlanetDay(current == null ? null : current.name,
+                    location, System.currentTimeMillis(), location.zone());
         } finally {
             db.close();
         }

@@ -119,6 +119,26 @@ final class HoraEngine {
         return planetaryDate;
     }
 
+    /** Returns the sunrise-to-next-sunrise bounds containing the reference instant. */
+    static long[] planetaryDayBounds(TrackerLocation location, long referenceMillis, TimeZone phoneZone) {
+        Calendar date = planetaryDateAt(location, referenceMillis, phoneZone);
+        List<HourSegment> current = forDate(location, date.get(Calendar.YEAR), date.get(Calendar.MONTH),
+                date.get(Calendar.DAY_OF_MONTH), phoneZone);
+        Calendar next = (Calendar) date.clone();
+        next.add(Calendar.DATE, 1);
+        List<HourSegment> tomorrow = forDate(location, next.get(Calendar.YEAR), next.get(Calendar.MONTH),
+                next.get(Calendar.DAY_OF_MONTH), phoneZone);
+        long sunrise = Long.MAX_VALUE;
+        long nextSunrise = Long.MAX_VALUE;
+        for (HourSegment segment : current) {
+            if (!segment.special && segment.daytime) sunrise = Math.min(sunrise, segment.startMillis);
+        }
+        for (HourSegment segment : tomorrow) {
+            if (!segment.special && segment.daytime) nextSunrise = Math.min(nextSunrise, segment.startMillis);
+        }
+        return new long[]{sunrise, nextSunrise};
+    }
+
     static HourSegment currentHora(TrackerLocation location, long nowMillis, TimeZone phoneZone) {
         for (HourSegment segment : aroundNow(location, nowMillis, phoneZone)) {
             if (!segment.special && nowMillis >= segment.startMillis && nowMillis < segment.endMillis) return segment;

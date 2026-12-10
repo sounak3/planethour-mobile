@@ -1160,8 +1160,8 @@ public final class MainActivity extends Activity {
                     : "YOUR " + currentHora.name.toUpperCase(Locale.ROOT) + " HOUR SCORE FOR TODAY");
         }
         try {
-            totals = db.totalsForPlanetToday(currentHora == null ? null : currentHora.name,
-                    System.currentTimeMillis(), location.zone());
+            totals = db.totalsForPlanetDay(currentHora == null ? null : currentHora.name,
+                    location, System.currentTimeMillis(), location.zone());
         } finally {
             db.close();
         }
@@ -1356,12 +1356,15 @@ public final class MainActivity extends Activity {
         stagedTotals.clear();
         promptBaseTotals.clear();
         TrackerDatabase promptDb = new TrackerDatabase(this);
+        boolean scoresEntered;
         try {
-            int[] existing = promptDb.totalsForPlanetToday(ended == null ? null : ended.name,
-                    System.currentTimeMillis(), location.zone());
+            long reference = ended == null ? System.currentTimeMillis() : ended.startMillis;
+            int[] existing = promptDb.totalsForPlanetDay(ended == null ? null : ended.name,
+                    location, reference, location.zone());
             for (int i = 0; i < TrackerDatabase.CATEGORIES.length; i++) {
                 promptBaseTotals.put(TrackerDatabase.CATEGORIES[i], existing[i]);
             }
+            scoresEntered = promptDb.hasScoresForPeriod(ended);
         } finally {
             promptDb.close();
         }
@@ -1407,7 +1410,7 @@ public final class MainActivity extends Activity {
             panel.addView(actionRow);
             stagedButtons.put(category, action);
             long eventSeconds = popupEventSeconds(ended.endMillis);
-            if (stagedEvents.isEmpty() || !stagedTotals.containsKey(category)) {
+            if (!scoresEntered && (stagedEvents.isEmpty() || !stagedTotals.containsKey(category))) {
                 stage(category, ScoreSettings.defaultDelta(this), eventSeconds);
             }
             minus.setOnClickListener(view -> { systemButtonFeedback(view); stage(category, -1, eventSeconds); });
@@ -1511,10 +1514,10 @@ public final class MainActivity extends Activity {
         TrackerDatabase db = new TrackerDatabase(this);
         try {
             for (StagedEvent event : stagedEvents) {
-                db.append(event.category, event.delta, TrackerDatabase.SOURCE_POPUP, ended, event.eventSeconds);
+                db.append(event.category, event.delta, TrackerDatabase.SOURCE_POPUP, ended, event.eventSeconds, true);
                 for (HourSegment overlapping : overlappingHinduPeriods(ended)) {
                     db.append(event.category, event.delta, TrackerDatabase.SOURCE_POPUP,
-                            overlapping, event.eventSeconds);
+                            overlapping, event.eventSeconds, true);
                 }
             }
         } finally {

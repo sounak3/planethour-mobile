@@ -14,7 +14,7 @@ final class TrackerDatabase extends SQLiteOpenHelper {
     static final String SOURCE_WIDGET = "widget";
 
     private static final String DB_NAME = "planet_hour_tracker.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
     private static final String TABLE = "tap_events";
 
     TrackerDatabase(Context context) {
@@ -31,16 +31,25 @@ final class TrackerDatabase extends SQLiteOpenHelper {
                 + "source TEXT NOT NULL CHECK(source IN ('popup','widget')),"
                 + "hora_start_millis INTEGER NOT NULL,"
                 + "hora_end_millis INTEGER NOT NULL,"
-                + "hora_planet TEXT NOT NULL)");
+                + "hora_planet TEXT NOT NULL,"
+                + "scores INTEGER NOT NULL DEFAULT 0 CHECK(scores IN (0,1)))");
         db.execSQL("CREATE INDEX tap_events_time_idx ON " + TABLE + "(event_time_seconds)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Schema migrations are added here as the data model grows.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN scores INTEGER NOT NULL DEFAULT 0 CHECK(scores IN (0,1))");
+            db.execSQL("UPDATE " + TABLE + " SET scores = 1");
+        }
     }
 
     synchronized void append(String category, int delta, String source, HourSegment hora, long eventSeconds) {
+        append(category, delta, source, hora, eventSeconds, false);
+    }
+
+    synchronized void append(String category, int delta, String source, HourSegment hora,
+                             long eventSeconds, boolean scores) {
         if (!isCategory(category)) throw new IllegalArgumentException("Unknown counter");
         if (delta != 1 && delta != -1) throw new IllegalArgumentException("Delta must be +1 or -1");
         if (!SOURCE_POPUP.equals(source) && !SOURCE_WIDGET.equals(source)) {
@@ -54,6 +63,7 @@ final class TrackerDatabase extends SQLiteOpenHelper {
         values.put("hora_start_millis", hora.startMillis);
         values.put("hora_end_millis", hora.endMillis);
         values.put("hora_planet", hora.name);
+        values.put("scores", scores ? 1 : 0);
         getWritableDatabase().insertOrThrow(TABLE, null, values);
     }
 
@@ -97,16 +107,22 @@ final class TrackerDatabase extends SQLiteOpenHelper {
     }
 
     synchronized int[] totalsForPlanetToday(String planet, long nowMillis, java.util.TimeZone zone) {
+        return totalsForPlanetDay(planet, null, nowMillis, zone);
+    }
+
+    synchronized int[] totalsForPlanetDay(String planet, TrackerLocation location, long referenceMillis,
+                                           java.util.TimeZone zone) {
         int[] totals = new int[CATEGORIES.length];
         if (planet == null) return totals;
-        java.util.Calendar day = java.util.Calendar.getInstance(zone);
-        day.setTimeInMillis(nowMillis);
-        day.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        day.set(java.util.Calendar.MINUTE, 0);
-        day.set(java.util.Calendar.SECOND, 0);
-        day.set(java.util.Calendar.MILLISECOND, 0);
-        long from = day.getTimeInMillis() / 1000L;
-        long to = from + 86400L;
+        long[] bounds;
+        try {
+            bounds = location == null ? civilDayBounds(referenceMillis, zone)
+                    : HoraEngine.planetaryDayBounds(location, referenceMillis, zone);
+        } catch (RuntimeException ignored) {
+            bounds = civilDayBounds(referenceMillis, zone);
+        }
+        long from = bounds[0] / 1000L;
+        long to = bounds[1] / 1000L;
         try (Cursor cursor = getReadableDatabase().rawQuery(
                 "SELECT category, COALESCE(SUM(delta), 0) FROM " + TABLE
                         + " WHERE hora_planet = ? AND event_time_seconds >= ? AND event_time_seconds < ? GROUP BY category",
@@ -117,6 +133,26 @@ final class TrackerDatabase extends SQLiteOpenHelper {
             }
         }
         return totals;
+    }
+
+    synchronized boolean hasScoresForPeriod(HourSegment period) {
+        if (period == null) return false;
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM " + TABLE
+                        + " WHERE hora_start_millis = ? AND hora_end_millis = ? AND scores = 1 LIMIT 1",
+                new String[]{Long.toString(period.startMillis), Long.toString(period.endMillis)})) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    private static long[] civilDayBounds(long referenceMillis, java.util.TimeZone zone) {
+        java.util.Calendar day = java.util.Calendar.getInstance(zone);
+        day.setTimeInMillis(referenceMillis);
+        day.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        day.set(java.util.Calendar.MINUTE, 0);
+        day.set(java.util.Calendar.SECOND, 0);
+        day.set(java.util.Calendar.MILLISECOND, 0);
+        return new long[]{day.getTimeInMillis(), day.getTimeInMillis() + 86400000L};
     }
 
     synchronized int[][] totalsByPlanet(String[] planets) {
@@ -148,7 +184,7 @@ final class TrackerDatabase extends SQLiteOpenHelper {
     synchronized Cursor eventsBetween(long fromSeconds, long toSeconds) {
         return getReadableDatabase().query(TABLE,
                 new String[]{"id", "event_time_seconds", "category", "delta", "source",
-                        "hora_start_millis", "hora_end_millis", "hora_planet"},
+                        "hora_start_millis", "hora_end_millis", "hora_planet", "scores"},
                 "event_time_seconds >= ? AND event_time_seconds < ?",
                 new String[]{Long.toString(fromSeconds), Long.toString(toSeconds)},
                 null, null, "event_time_seconds ASC, id ASC");
