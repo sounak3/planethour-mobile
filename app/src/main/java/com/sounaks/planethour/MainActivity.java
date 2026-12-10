@@ -466,7 +466,7 @@ public final class MainActivity extends Activity {
         panel.setPadding(dp(16), dp(4), dp(16), dp(4));
         panel.setBackgroundColor(SURFACE);
 
-        TextView defaultTitle = text("Auto fill default planet feedback", 14, TEXT, true);
+        TextView defaultTitle = text("Auto fill planet feedback first time", 14, TEXT, true);
         defaultTitle.setPadding(0, dp(4), 0, dp(2));
         panel.addView(defaultTitle, params(-1, dp(32)));
         android.widget.RadioGroup defaultGroup = new android.widget.RadioGroup(this);
@@ -483,7 +483,7 @@ public final class MainActivity extends Activity {
         defaultGroup.check(ScoreSettings.defaultDelta(this) < 0 ? negative.getId() : positive.getId());
         panel.addView(defaultGroup, params(-1, -2));
 
-        TextView maxTitle = text("Max score change allowed per hour", 14, TEXT, true);
+        TextView maxTitle = text("Maximum score change allowed upto", 14, TEXT, true);
         maxTitle.setPadding(0, dp(10), 0, dp(2));
         panel.addView(maxTitle, params(-1, dp(32)));
         android.widget.RadioGroup maxGroup = new android.widget.RadioGroup(this);

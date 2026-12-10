@@ -18,7 +18,7 @@ final class ScoreSettings {
 
     static int maxChange(Context context) {
         int value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getInt(MAX_CHANGE, 1);
+                .getInt(MAX_CHANGE, 2);
         return value == 2 || value == 3 ? value : 1;
     }
 

@@ -14,7 +14,7 @@ final class TrackerDatabase extends SQLiteOpenHelper {
     static final String SOURCE_WIDGET = "widget";
 
     private static final String DB_NAME = "planet_hour_tracker.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
     private static final String TABLE = "tap_events";
 
     TrackerDatabase(Context context) {
@@ -42,6 +42,10 @@ final class TrackerDatabase extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN scores INTEGER NOT NULL DEFAULT 0 CHECK(scores IN (0,1))");
             db.execSQL("UPDATE " + TABLE + " SET scores = 1");
         }
+        if (oldVersion < 3) {
+            db.execSQL("UPDATE " + TABLE + " SET hora_planet = 'Rahu' WHERE hora_planet LIKE 'Rahu%'");
+            db.execSQL("UPDATE " + TABLE + " SET hora_planet = 'Ketu' WHERE hora_planet LIKE 'Ketu%'");
+        }
     }
 
     synchronized void append(String category, int delta, String source, HourSegment hora, long eventSeconds) {
@@ -62,7 +66,7 @@ final class TrackerDatabase extends SQLiteOpenHelper {
         values.put("source", source);
         values.put("hora_start_millis", hora.startMillis);
         values.put("hora_end_millis", hora.endMillis);
-        values.put("hora_planet", hora.name);
+        values.put("hora_planet", scorePlanetName(hora.name));
         values.put("scores", scores ? 1 : 0);
         getWritableDatabase().insertOrThrow(TABLE, null, values);
     }
@@ -191,6 +195,12 @@ final class TrackerDatabase extends SQLiteOpenHelper {
     }
 
     static boolean isCategory(String category) { return indexOf(category) >= 0; }
+
+    private static String scorePlanetName(String name) {
+        if (name != null && name.startsWith("Rahu")) return "Rahu";
+        if (name != null && name.startsWith("Ketu")) return "Ketu";
+        return name;
+    }
 
     private static int indexOf(String category) {
         for (int i = 0; i < CATEGORIES.length; i++) if (CATEGORIES[i].equals(category)) return i;
