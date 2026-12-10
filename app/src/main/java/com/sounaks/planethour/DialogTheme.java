@@ -34,6 +34,8 @@ final class DialogTheme {
         if (decor != null) {
             decor.postDelayed(() -> styleDatePickerParts(dialog, context, decor), 60L);
             decor.postDelayed(() -> styleDatePickerParts(dialog, context, decor), 250L);
+            decor.postDelayed(() -> styleDatePickerParts(dialog, context, decor), 700L);
+            decor.postDelayed(() -> styleDatePickerParts(dialog, context, decor), 1200L);
         }
         int[] ids = {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL};
         for (int id : ids) {
@@ -54,6 +56,8 @@ final class DialogTheme {
         apply.run();
         decor.postDelayed(apply, 80L);
         decor.postDelayed(apply, 260L);
+        decor.postDelayed(apply, 700L);
+        decor.postDelayed(apply, 1200L);
     }
 
     private static void highlightDateNumber(View view, Context context, int dayOfMonth) {
@@ -78,6 +82,8 @@ final class DialogTheme {
         if (decor == null) return;
         int accent = ThemeStore.accent(context);
         int text = ThemeStore.text(context);
+        int surface = ThemeStore.surface(context);
+        int border = ThemeStore.border(context);
         int headerId = resourceId(context, "date_picker_header");
         if (headerId != 0) {
             View header = dialog.findViewById(headerId);
@@ -85,6 +91,16 @@ final class DialogTheme {
                 header.setBackgroundColor(accent);
                 styleView(header, context, accent, accent, contrast(accent));
             }
+        }
+        int dayPickerId = resourceId(context, "date_picker_day_picker");
+        if (dayPickerId != 0) {
+            View dayPicker = dialog.findViewById(dayPickerId);
+            if (dayPicker != null) styleView(dayPicker, context, surface, border, text);
+        }
+        int pagerId = resourceId(context, "day_picker_view_pager");
+        if (pagerId != 0) {
+            View pager = dialog.findViewById(pagerId);
+            if (pager != null) styleView(pager, context, surface, border, text);
         }
         tintSelectedDays(decor, context, accent, text);
         if (headerId != 0) {
