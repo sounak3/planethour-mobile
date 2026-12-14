@@ -183,6 +183,27 @@ final class TrackerDatabase extends SQLiteOpenHelper {
         return totals;
     }
 
+    /** Counts distinct scored hora periods per planet in the selected event-time range. */
+    synchronized int[] distinctScoredPeriodsByPlanet(String[] planets, long fromSeconds, long toSeconds) {
+        int[] counts = new int[planets.length];
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT hora_planet, hora_start_millis, hora_end_millis FROM " + TABLE
+                        + " WHERE scores = 1 AND event_time_seconds >= ? AND event_time_seconds < ?"
+                        + " GROUP BY hora_planet, hora_start_millis, hora_end_millis",
+                new String[]{Long.toString(fromSeconds), Long.toString(toSeconds)})) {
+            while (cursor.moveToNext()) {
+                String planet = cursor.getString(0);
+                for (int i = 0; i < planets.length; i++) {
+                    if (planets[i].equalsIgnoreCase(planet)) {
+                        counts[i]++;
+                        break;
+                    }
+                }
+            }
+        }
+        return counts;
+    }
+
     synchronized void clearAll() { getWritableDatabase().delete(TABLE, null, null); }
 
     synchronized Cursor eventsBetween(long fromSeconds, long toSeconds) {

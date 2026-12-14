@@ -165,10 +165,12 @@ public final class PlanetScoresActivity extends Activity {
         if (table == null) return;
         table.removeAllViews();
         int[][] totals;
+        int[] times;
         TrackerDatabase db = new TrackerDatabase(this);
         try {
             long[] range = selectedRange();
             totals = db.totalsByPlanet(PLANETS, range[0], range[1]);
+            times = db.distinctScoredPeriodsByPlanet(PLANETS, range[0], range[1]);
         } finally { db.close(); }
         int[] colors = {Color.rgb(190, 57, 57), Color.rgb(51, 105, 169), Color.rgb(62, 129, 70), Color.rgb(206, 174, 57)};
         TextView tableTitle = text("ALL PLANET SCORES", 16, ThemeStore.text(this), true);
@@ -176,7 +178,8 @@ public final class PlanetScoresActivity extends Activity {
         tableTitle.setPadding(0, dp(8), 0, dp(12));
         table.addView(tableTitle, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout header = row();
-        header.addView(cell("Planet", 12, ThemeStore.text(this), true, 1.25f, Gravity.START));
+        header.addView(cell("Planet", 12, ThemeStore.text(this), true, 1.05f, Gravity.START));
+        header.addView(cell("Times", 11, ThemeStore.text(this), true, .6f, Gravity.CENTER));
         for (int i = 0; i < TrackerDatabase.LABELS.length; i++) {
             header.addView(cell(TrackerDatabase.LABELS[i], 11, colors[i], true, 1f, Gravity.CENTER));
         }
@@ -185,7 +188,8 @@ public final class PlanetScoresActivity extends Activity {
             final String planet = PLANETS[p];
             LinearLayout line = row();
             line.setBackground(panelBackground(ThemeStore.surface(this), ThemeStore.border(this)));
-            line.addView(cell(planet, 14, ThemeStore.text(this), true, 1.25f, Gravity.START));
+            line.addView(cell(planet, 14, ThemeStore.text(this), true, 1.05f, Gravity.START));
+            line.addView(cell(Integer.toString(times[p]), 14, ThemeStore.text(this), true, .6f, Gravity.CENTER));
             for (int c = 0; c < TrackerDatabase.CATEGORIES.length; c++) {
                 line.addView(cell(Integer.toString(totals[p][c]), 14, colors[c], true, 1f, Gravity.CENTER));
             }
