@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -32,6 +33,7 @@ public final class PlanetScoresActivity extends Activity {
     private final Calendar customFrom = Calendar.getInstance();
     private final Calendar customTo = Calendar.getInstance();
     private Spinner filter;
+    private CheckBox normalised;
     private Button fromButton;
     private Button toButton;
     private LinearLayout table;
@@ -115,6 +117,15 @@ public final class PlanetScoresActivity extends Activity {
         filter.setBackground(panelBackground());
         filter.setPopupBackgroundDrawable(panelBackground());
         scoresForRow.addView(filter, new LinearLayout.LayoutParams(0, dp(48), 1));
+        normalised = new CheckBox(this);
+        normalised.setText("Normalised");
+        normalised.setTextColor(ThemeStore.text(this));
+        normalised.setGravity(Gravity.CENTER_VERTICAL);
+        normalised.setButtonTintList(new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{ThemeStore.accent(this), ThemeStore.border(this)}));
+        normalised.setOnCheckedChangeListener((button, checked) -> renderTable());
+        scoresForRow.addView(normalised, new LinearLayout.LayoutParams(dp(128), dp(48)));
         controls.addView(scoresForRow);
         LinearLayout dates = new LinearLayout(this);
         dates.setOrientation(LinearLayout.VERTICAL);
@@ -172,6 +183,10 @@ public final class PlanetScoresActivity extends Activity {
             totals = db.totalsByPlanet(PLANETS, range[0], range[1]);
             times = db.distinctScoredPeriodsByPlanet(PLANETS, range[0], range[1]);
         } finally { db.close(); }
+        int baselineTimes = Integer.MAX_VALUE;
+        for (int count : times) if (count > 0) baselineTimes = Math.min(baselineTimes, count);
+        boolean useNormalised = normalised != null && normalised.isChecked()
+                && baselineTimes != Integer.MAX_VALUE;
         int[] colors = {Color.rgb(190, 57, 57), Color.rgb(51, 105, 169), Color.rgb(62, 129, 70), Color.rgb(206, 174, 57)};
         TextView tableTitle = text("ALL PLANET SCORES", 16, ThemeStore.text(this), true);
         tableTitle.setGravity(Gravity.CENTER);
@@ -191,7 +206,11 @@ public final class PlanetScoresActivity extends Activity {
             line.addView(cell(planet, 14, ThemeStore.text(this), true, 1.05f, Gravity.START));
             line.addView(cell(Integer.toString(times[p]), 14, ThemeStore.text(this), true, .6f, Gravity.CENTER));
             for (int c = 0; c < TrackerDatabase.CATEGORIES.length; c++) {
-                line.addView(cell(Integer.toString(totals[p][c]), 14, colors[c], true, 1f, Gravity.CENTER));
+                String score = useNormalised
+                        ? String.format(Locale.ROOT, "%.2f", times[p] == 0 ? 0d
+                                : totals[p][c] * (double) baselineTimes / times[p])
+                        : Integer.toString(totals[p][c]);
+                line.addView(cell(score, 14, colors[c], true, 1f, Gravity.CENTER));
             }
             table.addView(line);
         }
